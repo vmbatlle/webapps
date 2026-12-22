@@ -1,0 +1,35 @@
+# Credenciales y ajustes privados
+.env
+.env.*
+!.env.example
+.dev.vars
+.dev.vars.*
+.npmrc
+.netrc
+*.pem
+*.key
+*.p12
+*.pfx
+*.jks
+*.tfstate*
+.aws/
+.ssh/
+.codex/
+.agents/
+.openai/
+
+# Dependencias, ejecución local y editores
+node_modules/
+.wrangler/
+__pycache__/
+*.py[cod]
+.venv/
+.vscode/
+.idea/
+.DS_Store
+*.log
+
+# Exportaciones y calendarios personales
+*.zip
+*.ics
+/zaragoza/movil.jpg

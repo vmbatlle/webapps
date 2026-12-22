@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="es">
+  <meta charset="utf-8" /><meta
+    name="viewport"
+    content="width=device-width, initial-scale=1, viewport-fit=cover"
+  /><title>ZaraGo · Movilidad en Zaragoza</title>
+  <link rel="stylesheet" href="leaflet.css" /><link
+    rel="stylesheet"
+    href="app.css"
+  />
+  <body>
+    <div id="map"></div>
+    <header>
+      <div class="brand">
+        <svg width="37" height="37" viewBox="0 0 40 40">
+          <rect width="40" height="40" rx="13" fill="#2059ef" />
+          <path
+            d="M10 12H29L11 28H30"
+            stroke="white"
+            fill="none"
+            stroke-width="5"
+            stroke-linejoin="round"
+          />
+          <circle cx="30" cy="28" r="4" fill="#7cf2cc" /></svg
+        >Zara<span>Go</span>
+      </div>
+      <div class="city"><i data-lucide="map-pin"></i>Zaragoza</div>
+      <button id="fav"><i data-lucide="heart"></i>Favoritos</button
+      ><button id="route" class="primary">
+        <i data-lucide="route"></i>Ruta en bici
+      </button>
+    </header>
+    <main>
+      <div id="top"></div>
+      <section>
+        <button id="handle" aria-label="Cambiar tamaño"></button>
+        <div id="title"></div>
+        <div id="list"></div>
+      </section>
+    </main>
+    <aside>
+      <button id="gps" aria-label="Mi ubicación">
+        <i data-lucide="locate-fixed"></i>
+      </button>
+      <div>
+        <button onclick="map.zoomIn()" aria-label="Acercar">+</button
+        ><button onclick="map.zoomOut()" aria-label="Alejar">−</button>
+      </div>
+    </aside>
+    <div id="toast" role="status"></div>
+    <script src="leaflet.js"></script>
+    <script src="icons.js"></script>
+    <script src="data.js"></script>
+    <script src="app.js"></script>
+  </body>
+</html>
