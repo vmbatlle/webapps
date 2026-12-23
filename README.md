@@ -5,7 +5,9 @@
 | [Calendario académico](ics-calendar-filter/README.md) | Buscar horarios de la EINA, filtrar asignaturas y exportar archivos ICS | Abre `ics-calendar-filter/index.html` para cargar un calendario local. La búsqueda requiere el Worker. |
 | [ZaraGo](zaragoza/README.md) | Consultar la movilidad de Zaragoza y planificar rutas en bici | Ejecuta `cd zaragoza && python3 server.py` y abre [localhost:8773](http://localhost:8773). |
 
-Cada proyecto tiene su propio Worker y configuración de despliegue. Los archivos de `zaragoza/dist/` incluyen el frontend, el directorio de paradas y las licencias de las dependencias distribuidas con la aplicación.
+Cada proyecto tiene su propio Worker y configuración de despliegue. Los archivos de `zaragoza/dist/` incluyen el frontend, el directorio de movilidad, la red ciclista y las licencias de las dependencias distribuidas con la aplicación.
+
+Consulta las [fuentes de datos de ZaraGo](zaragoza/README.md#procedencia-de-los-datos) y cómo regenerarlas. Desde `zaragoza/`, `bash refresh.sh --check` compara las copias con los servicios públicos sin escribir archivos.
 
 ## Publicación y privacidad
 
@@ -15,7 +17,7 @@ Cloudflare Access controla el acceso al despliegue de ZaraGo. Si publicas el rep
 
 ## Pruebas
 
-Con Node.js 24 y npm, instala las dependencias y ejecuta las pruebas de ZaraGo desde `zaragoza/worker/`.
+Desde `zaragoza/`, ejecuta `python3 -m unittest` para comprobar los scripts de actualización con datos sintéticos. Con Node.js 24 y npm, instala las dependencias y ejecuta las pruebas de ZaraGo desde `zaragoza/worker/`.
 
 ```sh
 npm ci

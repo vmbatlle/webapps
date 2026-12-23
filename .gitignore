@@ -33,3 +33,7 @@ __pycache__/
 *.zip
 *.ics
 /zaragoza/movil.jpg
+
+# Capturas de red con posibles datos de sesión
+*.har
+*.har.*

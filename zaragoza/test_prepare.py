@@ -1,0 +1,65 @@
+"""Pruebas locales con datos sintéticos, sin peticiones de red."""
+import unittest
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from unittest.mock import Mock
+
+from prepare import BIZI, RACKS, WFS_URL, build_cycleways, build_points, municipal, refresh
+
+
+def row(code, lon=-0.9):
+    return {"id": code, "title": "Parada", "geometry": {"coordinates": [lon, 41.6]}}
+
+
+def page(*rows, total=2):
+    return {"start": 0, "totalCount": total, "result": rows}
+
+
+def source(url):
+    if url == BIZI:
+        station = {"station_id": "1", "name": "1-Test", "lat": 41.6, "lon": -0.8}
+        return {"data": {"stations": [station]}}
+    if url == WFS_URL:
+        return {"totalFeatures": 1, "features": []}
+    if url.startswith(RACKS):
+        return page(row(1), row(1), row(1, -0.8), total=3)
+    return page(row(2), row(1))
+
+
+class PrepareTests(unittest.TestCase):
+    def test_pagination_uses_actual_length_despite_zero_offset(self):
+        fetch = Mock(side_effect=[page(row(1)), page(row(2))])
+        self.assertEqual(list(municipal(RACKS, fetch)), [row(1), row(2)])
+        fetch.assert_called_with(RACKS + "?rows=500&start=1")
+
+    def test_incomplete_repeated_and_changed_pages(self):
+        for second in (page(), page(row(1)), page(row(2), total=3)):
+            with self.subTest(second=second), self.assertRaises(ValueError):
+                list(municipal(RACKS, Mock(side_effect=[page(row(1)), second])))
+
+    def test_deduplicate_only_same_rack_at_same_location(self):
+        points = build_points(source)
+        self.assertEqual([p[1] for p in points if p[0] == 1], ["1", "2"])
+        self.assertEqual([p[4] for p in points if p[0] == 3], [-0.9, -0.8])
+
+    def test_invalid_location(self):
+        with self.assertRaises(ValueError):
+            build_points(lambda url: source(url) if url == BIZI else page(row(1, 23), total=1))
+
+    def test_unknown_cycleway(self):
+        feature = {"properties": {"tipo_carri": "nuevo"}}
+        with self.assertRaisesRegex(ValueError, "desconocido"):
+            build_cycleways({"features": [feature], "totalFeatures": 1})
+
+    def test_check_and_failed_download_preserve_files(self):
+        with TemporaryDirectory() as folder:
+            dist = Path(folder)
+            target = dist / "data.js"
+            target.write_bytes(b"original")
+            refresh("points", check=True, fetch=source, dist=dist)
+            self.assertEqual(target.read_bytes(), b"original")
+            with self.assertRaises(ValueError):
+                refresh(fetch=source, dist=dist)
+            self.assertEqual(target.read_bytes(), b"original")
+            refresh("points", fetch=source, dist=dist)
+            self.assertTrue(target.read_bytes().startswith(b"const points = "))

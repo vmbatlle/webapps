@@ -1,17 +1,138 @@
-import os
+"""Actualiza los datos estáticos de ZaraGo sin depender del directorio actual."""
+import argparse
 import json
-read=lambda f:json.load(open(os.environ['ZGZ_DATA']+'/'+f))
-data={}
-for t,files in enumerate([['bus0','bus500','bus1000'],['parada-tranvia'],['station_information'],['p'+str(i) for i in range(0,2500,500)]]):
- for f in files:
-  for a in (read(f)['data']['stations'] if t==2 else read(f)['result']):
-   if t==2: id,name,y,x,info=a['station_id'],a['name'].split('-',1)[-1],a['lat'],a['lon'],a['address']
-   else:
-    x,y=a['geometry']['coordinates'][:2]
-    id=str(a['id']).replace('tuzsa-','')
-    name,_,lines=a['title'].partition(' Líneas: ')
-    name=name.split(') ',1)[-1].title().replace(' De ',' de ').replace(' La ',' la ').replace('N.º ','').split('---')[0].strip()
-    info=[lines,(a.get('destinos') or [{}])[0].get('destino','').title(),'',a.get('plazas')][t]
-   data[(t,id,x,y)]=[t,id,name,round(y,6),round(x,6),info]
-print([sum(p[0]==t for p in data.values()) for t in range(4)])
-open('dist/data.js','w').write('const points='+json.dumps(list(data.values()),ensure_ascii=False))
+import re
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from urllib.request import urlopen
+
+from prepare_cycleways import URL as WFS_URL, build_cycleways
+
+DIST = Path(__file__).resolve().parent / "dist"
+BASE = "https://www.zaragoza.es/sede/servicio/urbanismo-infraestructuras/"
+BUS = BASE + "transporte-urbano/poste-autobus.json"
+TRAM = BASE + "transporte-urbano/parada-tranvia.json"
+RACKS = BASE + "equipamiento/aparcamiento-bicicleta.json"
+BIZI = "https://zaragoza.publicbikesystem.net/customer/gbfs/v2/en/station_information"
+
+
+def download(url):
+    with urlopen(url, timeout=30) as response:
+        return json.load(response)
+
+
+def municipal(url, fetch):
+    start = 0
+    total = None
+    seen = set()
+    while total is None or start < total:
+        page = fetch(f"{url}?rows=500&start={start}")
+        if total is None:
+            total = int(page["totalCount"])
+        rows = page["result"]
+        # Aparcabicis devuelve start=0 incluso en las páginas siguientes.
+        offsets = (0, start) if url == RACKS else (start,)
+        signature = tuple((row["id"], tuple(row["geometry"]["coordinates"])) for row in rows)
+        if (total != int(page["totalCount"]) or int(page["start"]) not in offsets
+                or signature in seen
+                or not rows or start + len(rows) > total):
+            raise ValueError(f"Paginación incompleta o inconsistente en {url}, inicio {start}")
+        seen.add(signature)
+        yield from rows
+        start += len(rows)
+
+
+def point(kind, row):
+    if kind == 2:
+        code = str(row["station_id"])
+        name = row["name"].split("-", 1)[-1].strip()
+        lat, lon = row["lat"], row["lon"]
+        info = row.get("address") or ""
+    else:
+        lon, lat = row["geometry"]["coordinates"][:2]
+        code = re.sub("^tuzsa-", "", str(row["id"])) if kind == 0 else str(row["id"])
+        title, _, lines = row["title"].partition(" Líneas: ")
+        name = title.split(") ", 1)[-1].split("---")[0].strip().title()
+        name = name.replace(" De ", " de ").replace(" La ", " la ").replace("N.º ", "")
+        if kind == 0:
+            info = lines
+        elif kind == 1:
+            destination = (row.get("destinos") or [{}])[0]
+            info = (destination.get("destino") or "").title()
+        else:
+            info = row.get("plazas")
+            if info is not None and (type(info) is not int or info < 0):
+                raise ValueError("Capacidad inválida")
+    pattern = r"(?:rural-)?[0-9]+" if kind == 0 else r"[0-9]+"
+    if not name or not re.fullmatch(pattern, code) or not (41 < lat < 42 and -2 < lon < 0):
+        raise ValueError(f"Punto inválido del grupo {kind}, id {code!r}")
+    return [kind, code, name, round(lat, 6), round(lon, 6), info]
+
+
+def build_points(fetch):
+    groups = (municipal(BUS, fetch), municipal(TRAM, fetch),
+              fetch(BIZI)["data"]["stations"], municipal(RACKS, fetch))
+    points = []
+    for kind, rows in enumerate(groups):
+        unique = {}
+        for row in rows:
+            item = point(kind, row)
+            # El Ayuntamiento reutiliza algunos identificadores de aparcabicis.
+            key = (item[1], *item[3:5]) if kind == 3 else item[1]
+            if key in unique and kind != 3:
+                raise ValueError(f"Identificador repetido en el grupo {kind}, id {key}")
+            unique[key] = item
+        if not unique:
+            raise ValueError(f"Grupo vacío {kind}")
+        points.extend(sorted(unique.values(), key=lambda p: (p[1], p[3], p[4])))
+    return points
+
+
+def refresh(only="all", check=False, geojson=None, fetch=download, dist=DIST):
+    outputs = {}
+    if only != "cycleways":
+        points = build_points(fetch)
+        print("Bus, tranvía, Bizi y aparcabicis", [sum(p[0] == k for p in points) for k in range(4)])
+        outputs["data.js"] = ("points", points)
+    if only != "points":
+        data = json.loads(geojson.read_text(encoding="utf-8")) if geojson else fetch(WFS_URL)
+        lines = build_cycleways(data)
+        print("Polilíneas", {k: len(v) for k, v in lines.items()})
+        outputs["cycleways.js"] = ("cycleways", lines)
+
+    # Validar y serializar el conjunto antes de sustituir cada archivo completo.
+    pending = {}
+    for filename, (name, value) in outputs.items():
+        payload = json.dumps(value, ensure_ascii=False, separators=(",", ":"), allow_nan=False)
+        content = f"const {name} = {payload};\n".encode()
+        target = dist / filename
+        if target.exists() and target.read_bytes() == content:
+            print(filename, "sin cambios")
+        else:
+            pending[target] = content
+            print(filename, "cambios detectados")
+    if check or not pending:
+        return
+    with TemporaryDirectory(dir=dist.parent) as temp:
+        for target, content in pending.items():
+            (Path(temp) / target.name).write_bytes(content)
+        for target in pending:
+            (Path(temp) / target.name).replace(target)
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--check", action="store_true", help="comparar sin escribir")
+    parser.add_argument("--only", choices=["all", "points", "cycleways"], default="all")
+    parser.add_argument("geojson", nargs="?", type=Path, help="fichero WFS local para --only cycleways")
+    args = parser.parse_args(argv)
+    if args.geojson and args.only != "cycleways":
+        parser.error("Usa --only cycleways con un fichero local")
+    try:
+        refresh(**vars(args))
+    except (OSError, ValueError, KeyError, TypeError, IndexError, AttributeError) as error:
+        parser.exit(1, f"No se pudo completar la actualización ({error})\n")
+
+
+if __name__ == "__main__":
+    main()

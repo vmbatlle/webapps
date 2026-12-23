@@ -1,13 +1,66 @@
 <!doctype html>
 <html lang="es">
-  <meta charset="utf-8" /><meta
-    name="viewport"
-    content="width=device-width, initial-scale=1, viewport-fit=cover"
-  /><title>ZaraGo · Movilidad en Zaragoza</title>
-  <link rel="stylesheet" href="leaflet.css" /><link
-    rel="stylesheet"
-    href="app.css"
-  />
+  <head>
+    <meta charset="utf-8" />
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1, viewport-fit=cover"
+    />
+    <title>ZaraGo · Movilidad en Zaragoza</title>
+    <link
+      rel="manifest"
+      href="/manifest.webmanifest"
+      crossorigin="use-credentials"
+    />
+    <link
+      rel="apple-touch-icon"
+      sizes="180x180"
+      href="/icons/apple-touch-icon.png"
+    />
+    <link
+      rel="icon"
+      type="image/png"
+      sizes="192x192"
+      href="/icons/icon-192.png"
+    />
+    <meta name="apple-mobile-web-app-title" content="ZaraGo" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="theme-color" content="#ffffff" />
+    <script>
+      (() => {
+        const media = matchMedia("(prefers-color-scheme: dark)");
+        let mode = "system";
+        try {
+          const saved = localStorage.getItem("zarago.theme");
+          if (saved === "dark" || saved === "light") mode = saved;
+        } catch {}
+        function apply() {
+          const dark = mode === "system" ? media.matches : mode === "dark";
+          document.documentElement.dataset.theme = dark ? "dark" : "light";
+          document.documentElement.dataset.preference = mode;
+          document.querySelector('meta[name="theme-color"]').content = dark
+            ? "#151f31"
+            : "#ffffff";
+        }
+        apply();
+        media.addEventListener("change", apply);
+        document.addEventListener("DOMContentLoaded", () => {
+          const picker = document.getElementById("theme");
+          picker.value = mode;
+          picker.addEventListener("change", () => {
+            mode = picker.value;
+            apply();
+            try {
+              localStorage.setItem("zarago.theme", mode);
+            } catch {}
+          });
+        });
+      })();
+    </script>
+    <link rel="stylesheet" href="leaflet.css?v=337bfca5ca" />
+    <link rel="stylesheet" href="app.css" />
+  </head>
   <body>
     <div id="map"></div>
     <header>
@@ -25,7 +78,18 @@
         >Zara<span>Go</span>
       </div>
       <div class="city"><i data-lucide="map-pin"></i>Zaragoza</div>
-      <button id="fav"><i data-lucide="heart"></i>Favoritos</button
+      <label class="theme-picker" title="Tema de la aplicación">
+        <i data-lucide="sun-moon"></i>
+        <i data-lucide="sun"></i>
+        <i data-lucide="moon"></i>
+        <select id="theme" aria-label="Tema de la aplicación">
+          <option value="system">Sistema</option>
+          <option value="light">Claro</option>
+          <option value="dark">Oscuro</option>
+        </select>
+      </label>
+      <button id="fav" aria-label="Favoritos">
+        <i data-lucide="heart"></i>Favoritos</button
       ><button id="route" class="primary">
         <i data-lucide="route"></i>Ruta en bici
       </button>
@@ -38,6 +102,7 @@
         <div id="list"></div>
       </section>
     </main>
+    <div id="cycle-key" hidden aria-label="Red ciclista municipal"></div>
     <aside>
       <button id="gps" aria-label="Mi ubicación">
         <i data-lucide="locate-fixed"></i>
@@ -48,9 +113,22 @@
       </div>
     </aside>
     <div id="toast" role="status"></div>
-    <script src="leaflet.js"></script>
-    <script src="icons.js"></script>
+    <script src="leaflet.js?v=db49d009c8"></script>
+    <script src="icons.js?v=3411692820"></script>
     <script src="data.js"></script>
+    <script src="cycleways.js"></script>
+    <script src="cycling.js"></script>
     <script src="app.js"></script>
+    <script>
+      if ("serviceWorker" in navigator && window.isSecureContext) {
+        window.addEventListener("load", () => {
+          navigator.serviceWorker
+            .register("/sw.js", { updateViaCache: "none" })
+            .catch(() =>
+              console.warn("No se pudo activar el aviso sin conexión."),
+            );
+        });
+      }
+    </script>
   </body>
 </html>
