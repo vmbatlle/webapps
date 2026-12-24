@@ -119,13 +119,13 @@ let streetMap, unavailableTiles = false;
 const tiles = L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
   maxZoom: 19,
   attribution:
-    '© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> · Ayto. Zaragoza',
+    '© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>',
 });
 function updateBase() {
   const local = offline || unavailableTiles || baseMap.value === "local" ||
     (baseMap.value === "auto" && saver.checked);
   $("connection").textContent = offline ? "Sin conexión"
-    : saver.checked ? "Ahorro de datos" : local ? "Plano local" : "";
+    : saver.checked ? "Ahorro de datos" : "";
   if (local) {
     streetMap ??= municipalMap();
     streetMap.addTo(map);
@@ -257,7 +257,7 @@ types.slice(0, 4).forEach((label, t) => {
     else hiddenTypes.add(t);
     localStorage.zaraHidden = JSON.stringify([...hiddenTypes]);
     if (hiddenTypes.has(filter)) {
-      filter = 4;
+      filter = null;
       keepNetwork = false;
     }
     if (hiddenTypes.has(selected?.t)) home();
@@ -279,11 +279,12 @@ function sorted() {
   return nearest.filter(
     (p) =>
       !hiddenTypes.has(p.t) &&
-      (filter === 4 || p.t === filter) &&
+      (filter === null || filter === 4 || p.t === filter) &&
       (mode !== "fav" || saved(p)) &&
       words.every((word) => p.search.includes(word)),
   );
 }
+let showDocks = false;
 function biziAvailability(p) {
   const station = !offline && Date.now() - lastBizi < 90000 && status[p.id];
   const count = (enabled, value) =>
@@ -301,11 +302,152 @@ const destinationIcon = L.divIcon({
   iconAnchor: [11, 27],
   html: '<svg viewBox="0 0 22 28" aria-hidden="true"><path d="M11 27C9 24 1 17 1 11a10 10 0 1 1 20 0c0 6-8 13-10 16Z" fill="#dc2438" stroke="white" stroke-width="1.5"/><circle cx="11" cy="11" r="3.5" fill="white"/></svg>',
 });
+let pointRenderer;
+function usePointCanvas(visible) {
+  // Retirar un canvas cancela el repintado pendiente de Leaflet. Conservarlo
+  // al desplazar el mapa y descartar la instancia cuando cambie la vista.
+  if (visible) pointRenderer ??= L.canvas({ tolerance: 2 }).addTo(map);
+  else if (pointRenderer) {
+    pointRenderer.remove();
+    pointRenderer = null;
+  }
+}
+
+// Agrupar solo para el mapa. Cada poste conserva su identidad y sus plazas.
+function nearbyRacks(points, distance) {
+  const streets = new Map(), groups = new Map();
+  for (const p of points) {
+    if (p.t !== 3) continue;
+    const name = norm(p.name).trim().replace(/\s+/g, " ");
+    if (!name) continue;
+    if (!streets.has(name)) streets.set(name, []);
+    const street = streets.get(name);
+    let group = street.find((members) =>
+      members.every((other) => distance(p.pos, other.pos) <= 15),
+    );
+    if (!group) {
+      group = [];
+      street.push(group);
+    }
+    group.push(p);
+    groups.set(p.i, group);
+  }
+  return groups;
+}
+const rackGroups = nearbyRacks(all, (a, b) => map.distance(a, b));
+
+function mapPoints(points) {
+  const seen = new Set();
+  return points.filter((p) => {
+    const group = rackGroups.get(p.i);
+    if (!group) return true;
+    if (seen.has(group)) return false;
+    seen.add(group);
+    return true;
+  });
+}
+
+function markerLayout(items, zoom, bounds, location) {
+  const size = zoom >= 18 ? 34 : zoom >= 17 ? 28 : zoom >= 16 ? 22
+    : zoom >= 15 ? 10 : zoom >= 14 ? 6 : zoom >= 13 ? 4 : zoom >= 12 ? 3 : 2;
+  const gap = size + (zoom >= 14 ? 2 : 0);
+  const clearance = Math.ceil(21 / 2 + size / 2) + 3;
+  const cells = new Map();
+  const key = (x, y) => Math.floor(x / gap) + ":" + Math.floor(y / gap);
+  function fits(x, y) {
+    if (x < 0 || x > bounds.x || y < 0 || y > bounds.y) return false;
+    if (location && Math.hypot(x - location.x, y - location.y) < clearance) return false;
+    for (let i = -1; i <= 1; i++) {
+      for (let j = -1; j <= 1; j++) {
+        const other = cells.get(key(x + i * gap, y + j * gap));
+        if (other && Math.hypot(x - other.x, y - other.y) < gap) return false;
+      }
+    }
+    return true;
+  }
+
+  // Reservar primero el entorno del GPS. Solo cambia la posición dibujada.
+  const near = [], rest = [];
+  for (const item of items) {
+    item.size = size;
+    const distance = location ? Math.hypot(item.x - location.x, item.y - location.y) : Infinity;
+    (distance < clearance + gap ? near : rest).push(item);
+  }
+  for (const item of near.concat(rest)) {
+    const { x, y } = item;
+    if (!fits(x, y)) {
+      const byGPS = location && Math.hypot(x - location.x, y - location.y) < clearance + gap;
+      const center = byGPS ? location : item;
+      const angle = Math.atan2(y - center.y, x - center.x);
+      const radius = byGPS ? clearance + 1 : gap + 1;
+      // Buscar el hueco más próximo en ambas direcciones sin encoger el icono.
+      const steps = byGPS ? 16 : 8;
+      for (let i = 0; i < (byGPS ? 2 : 1) * steps; i++) {
+        const n = i % steps;
+        const a = angle + (n % 2 ? 1 : -1) * Math.ceil(n / 2) * 2 * Math.PI / steps;
+        const r = i < steps ? radius : radius + gap;
+        const px = Math.round(center.x + r * Math.cos(a));
+        const py = Math.round(center.y + r * Math.sin(a));
+        if (!fits(px, py)) continue;
+        item.dx = px - x;
+        item.dy = py - y;
+        item.x = px;
+        item.y = py;
+        break;
+      }
+    }
+    cells.set(key(item.x, item.y), item);
+  }
+
+  // Los óvalos se anclan a las coordenadas reales, sin el desplazamiento
+  // que separa los iconos redondos. Se muestran todos o ninguno.
+  if (zoom < 16 || bounds.x < 64) return;
+  const stations = items.filter((item) => item.availability).map((item) => ({
+    item, x: item.x - (item.dx || 0), y: item.y - (item.dy || 0),
+  })).filter(({ x, y }) => x >= 0 && x <= bounds.x && y >= 0 && y <= bounds.y);
+  if (!stations.some(({ item: { availability: a } }) => a.bikes !== "—" || a.docks !== "—")) return;
+  // Colocar primero los óvalos del borde, que tienen menos huecos posibles.
+  const margin = ({ x, y }) => Math.min(x, bounds.x - x, y, bounds.y - y);
+  stations.sort((a, b) => margin(a) - margin(b));
+  const labels = [];
+  for (const station of stations) {
+    const center = Math.max(32, Math.min(bounds.x - 32, station.x));
+    const offsets = [0, -16, 16, -28, 28];
+    for (const [shift, side] of offsets.flatMap((dx) => [[dx, -1], [dx, 1]])) {
+      const x = center + shift;
+      if (x < 32 || x > bounds.x - 32 || Math.abs(x - station.x) > 32) continue;
+      const y = station.y + side * 24;
+      if (y < 18 || y > bounds.y - 18) continue;
+      if (location && Math.abs(location.x - x) < 42 && Math.abs(location.y - y) < 24) continue;
+      if (stations.some((other) => other !== station &&
+          Math.abs(other.x - x) < 32 && Math.abs(other.y - y) < 18)) continue;
+      if (labels.some((label) =>
+          Math.abs(label.x - x) < 60 && Math.abs(label.y - y) < 32)) continue;
+      labels.push({ station, x, y });
+      break;
+    }
+    if (labels.at(-1)?.station !== station) return;
+  }
+  for (const { station, x, y } of labels) {
+    const { item } = station;
+    item.x = station.x;
+    item.y = station.y;
+    item.dx = item.dy = 0;
+    item.labelX = x;
+    item.labelY = y;
+  }
+}
+
 function pins() {
+  $("bizi-toggle").hidden = filter !== 2;
   markers.clearLayers();
   if (mode !== "detail") clearLine();
+  const routeVisible = mode === "route" && !q;
+  const zoom = map.getZoom();
+  const hideMarkers = filter === null || (filter === 4 && zoom < 16);
+  usePointCanvas(!lineLayer && !routeVisible && !hideMarkers && zoom < 16);
   if (lineLayer) return;
-  if (mode === "route" && !q && (filter !== null || track)) {
+  if (routeVisible) {
     ends.forEach((v, i) => {
       if (v)
         L.marker(v.pos, {
@@ -324,93 +466,66 @@ function pins() {
     });
     return;
   }
-  if (filter === null) {
+  if (hideMarkers) {
     render();
     return;
   }
-  let placed = [map.latLngToContainerPoint(ref)],
-    bounds = map.getBounds(),
-    group = sorted().filter((p) => bounds.contains(p.pos));
-  if (activeLine) group = [selected];
-  else if (selected) group = [selected, ...group.filter((p) => p !== selected)];
-  if (filter === 4 && !q)
-    group.sort((a, b) =>
-      a === selected
-        ? -1
-        : b === selected
-          ? 1
-          : [2, 0, 1, 3][a.t] - [2, 0, 1, 3][b.t],
-    );
-  const showAllBusStops = filter === 0 && map.getZoom() >= 15;
-  for (let p of group) {
-    const wide = filter === 2 && p.t === 2;
-    const width = wide ? 112 : 36;
-    const point = map.latLngToContainerPoint(p.pos);
-    const xy = point.clone();
-    if (wide) {
-      // Mantener las dos cifras visibles junto a los bordes y al punto de ubicación.
-      const margin = width / 2 + 4;
-      xy.x = Math.max(margin, Math.min(map.getSize().x - margin, point.x));
-      if (
-        Math.abs(xy.x - placed[0].x) < margin + 16 &&
-        Math.abs(xy.y - placed[0].y) < 38
-      ) {
-        xy.y = placed[0].y + (point.y > placed[0].y ? 40 : -40);
-      }
+  const bounds = map.getBounds();
+  const group = activeLine ? [selected] : sorted().filter((p) => bounds.contains(p.pos));
+  if (selected && !activeLine) {
+    const i = group.indexOf(selected);
+    if (i !== -1) group.splice(i, 1);
+    group.unshift(selected);
+  }
+  const items = mapPoints(group).map((p) => {
+    const { x, y } = map.latLngToContainerPoint(p.pos);
+    const availability = filter === 2 && zoom >= 16 && p.t === 2 ? biziAvailability(p) : null;
+    return { p, x, y, availability };
+  });
+  markerLayout(items, zoom, map.getSize(), located ? map.latLngToContainerPoint(ref) : null);
+  for (const { p, x, y, dx, dy, size, labelX, labelY, availability } of items) {
+    const pos = dx || dy ? map.containerPointToLatLng([x, y]) : p.pos;
+    const open = () => openPoint(p.i, { recenter: false });
+    if (pointRenderer) {
+      L.circleMarker(pos, {
+        renderer: pointRenderer,
+        radius: size / 2,
+        color: p === selected ? "#ffb000" : "white",
+        weight: size >= 5 ? 1 : 0.5,
+        fillColor: colors[p.t],
+        fillOpacity: 1,
+        bubblingMouseEvents: false,
+      }).on("click", open).addTo(markers);
+      continue;
     }
-    if (
-      filter === 4 &&
-      !q &&
-      p.t === 3 &&
-      p !== selected &&
-      placed.some((v) => xy.distanceTo(v) < (mobile() ? 112 : 158))
-    )
-      continue;
-    if (
-      !showAllBusStops &&
-      p !== selected &&
-      placed.some((v) =>
-        wide
-          ? v !== placed[0] &&
-            Math.abs(xy.x - v.x) < width + 6 &&
-            Math.abs(xy.y - v.y) < 44
-          : xy.distanceTo(v) < (map.getZoom() > 17 ? 43 : mobile() ? 78 : 109),
-      )
-    )
-      continue;
-    placed.push(xy);
-    const availability = wide ? biziAvailability(p) : null;
-    const label = wide ? p.name + " · " + availability.label : p.name;
-    L.marker(p.pos, {
+    const label = availability ? p.name + " · " + availability.label : p.name;
+    const chosen = p === selected ? " chosen" : "";
+    const oval = labelY != null;
+    const anchorX = 28 + x - labelX;
+    const above = labelY < y;
+    const base = Math.max(16, Math.min(40, anchorX));
+    const html = oval
+      ? '<svg aria-hidden="true" class="bizi-tip ' + (above ? "" : "up") +
+        '" width="56" height="12"><polygon fill="white" points="' +
+        (base - 9) + ',0 ' + (base + 9) + ',0 ' + anchorX + ',12"/></svg>' +
+        '<div class="bizi-pin' + (showDocks ? " docks" : "") + chosen + '">' +
+        (showDocks ? icon("circle-parking") + availability.docks : icon("bike") + availability.bikes) +
+        "</div>"
+      : '<div class="pin' + chosen + '" style="--c:' + colors[p.t] + '">' +
+        icon(icons[p.t]) + "</div>";
+    L.marker(pos, {
       title: label,
       autoPanOnFocus: false,
+      zIndexOffset: p === selected ? 400 : 0,
       icon: L.divIcon({
-        className: "",
-        iconSize: [width, 36],
-        iconAnchor: [width / 2 + point.x - xy.x, 18 + point.y - xy.y],
-        html: wide
-          ? '<div class="pin bizi-pin' +
-            (p === selected ? " chosen" : "") +
-            '">' +
-            "<span>" +
-            icon("bike") +
-            availability.bikes +
-            "</span>" +
-            "<span>" +
-            icon("circle-parking") +
-            availability.docks +
-            "</span></div>"
-          : '<div style="--c:' +
-            colors[p.t] +
-            '" class="pin ' +
-            (p === selected ? "chosen" : "") +
-            '">' +
-            icon(icons[p.t]) +
-            "</div>",
+        className: oval ? "bizi-marker" : "",
+        iconSize: oval ? [56, 28] : [size, size],
+        iconAnchor: oval ? [anchorX, above ? 38 : -10] : [size / 2, size / 2],
+        html,
       }),
     })
       .on("add", (e) => e.target.getElement().setAttribute("aria-label", label))
-      .on("click", () => openPoint(p.i, { recenter: false }))
+      .on("click", open)
       .addTo(markers);
   }
   render();
@@ -459,12 +574,6 @@ function panel() {
       .join("") +
     "</div>";
   $("query").oninput = (e) => {
-    if (filter === null) {
-      filter = 4;
-      const allButton = main.querySelector(".filters button");
-      allButton.classList.add("on");
-      allButton.setAttribute("aria-pressed", "true");
-    }
     sheetSwipedAway = false;
     q = e.target.value;
     if (mode === "detail" || (track && mode === "route" && q)) {
@@ -502,10 +611,8 @@ function home(m = "home") {
   if (m !== "route") restoreRoute();
   version++;
   routing = false;
-  keepNetwork = false;
   selected = null;
   q = "";
-  filter = 4;
   mode = m;
   main.className = "";
   panel();
@@ -520,7 +627,6 @@ function meta(p) {
   return p.info ? p.info + " plazas en total" : "Aparcabicis";
 }
 function rows() {
-  if (filter === null) return;
   let scroll = $("list").scrollTop;
   let a = sorted().slice(0, 100);
   $("list").innerHTML =
@@ -644,7 +750,7 @@ function toggleReport() {
 function draw() {
   showNetwork();
   const hideSheet =
-    sheetSwipedAway || (filter === null && !(mode === "route" && track));
+    sheetSwipedAway || (filter === null && mode === "home" && !q && !pin);
   main.toggleAttribute("data-no-sheet", hideSheet);
   sheet.inert = hideSheet;
   if (hideSheet) {
@@ -669,7 +775,7 @@ function draw() {
         ? '<button onclick="plan(pin)" class="pin-route">' +
             icon("route") +
             "Ruta aquí" +
-            '</button><button onclick="clearPin();home()" aria-label="Quitar pin">' +
+            '</button><button onclick="clearPin();draw()" aria-label="Quitar pin">' +
             icon("x") +
             "</button>"
         : '<button aria-label="Actualizar" onclick="refresh(true)">' +
@@ -727,6 +833,16 @@ function detailHeading(p) {
     icon("x") +
     "</button>";
 }
+function rackOptions(p) {
+  const racks = rackGroups.get(p.i);
+  if (!racks || racks.length < 2) return "";
+  return '<div class="rack-options" role="group" aria-label="Aparcabicis cercanos">' +
+    racks.map((rack) =>
+      '<button aria-pressed="' + (rack === p) + '" onclick="openPoint(' +
+      rack.i + ', {recenter:false})">N.º ' + esc(rack.id) + " · " +
+      esc(rack.info ?? "—") + (rack.info === 1 ? " plaza" : " plazas") + "</button>",
+    ).join("") + "</div>";
+}
 function capacity(p) {
   const stat = (count, label) =>
     "<div><strong>" + esc(count) + "</strong><span>" + label + "</span></div>";
@@ -737,7 +853,7 @@ function capacity(p) {
         p.info ?? "—",
         Number(p.info) === 1 ? "plaza total" : "plazas totales",
       ) +
-      "</div>"
+      "</div>" + rackOptions(p)
     );
   const { bikes, docks } = biziAvailability(p);
   return (
@@ -1059,6 +1175,12 @@ function restoreRoute() {
   previousRoute = null;
   result = "";
 }
+function updateRouteButton() {
+  const button = $("route");
+  const active = Boolean(track || previousRoute);
+  button.classList.toggle("active", active);
+  button.querySelector("span").textContent = active ? "Ver ruta" : "Ruta en bici";
+}
 function finishRoute() {
   restoreRoute();
   track?.remove();
@@ -1066,17 +1188,13 @@ function finishRoute() {
   report = result = "";
   detailsOpen = false;
   ends = [];
-  $("route").classList.remove("active");
+  updateRouteButton();
   home();
 }
-function plan(p) {
-  clearPin();
-  if (!p) {
-    restoreRoute();
-    if (track) return home("route");
-  }
+function saveCurrentRoute(editing = false) {
   if (track) {
     previousRoute = {
+      editing,
       track,
       alternatives,
       ends,
@@ -1087,6 +1205,27 @@ function plan(p) {
     };
     track = alternatives = null;
   }
+}
+function editEnd(index) {
+  if (routing) return;
+  if (track) {
+    saveCurrentRoute(true);
+    ends = ends.map((end) => ({ ...end }));
+    report = result = "";
+    detailsOpen = false;
+    main.className = "";
+    $("list").scrollTop = 0;
+  }
+  field = index;
+  draw();
+}
+function plan(p) {
+  clearPin();
+  if (!p) {
+    restoreRoute();
+    if (track) return home("route");
+  }
+  saveCurrentRoute();
   report = result = "";
   detailsOpen = false;
   ends = [
@@ -1106,7 +1245,6 @@ function setEnd(p, { recenter = true } = {}) {
   ends[field] = p;
   field = ends[0] ? (ends[1] ? 1 - field : 1) : 0;
   q = "";
-  filter = 4;
   result = "";
   version++;
   routing = false;
@@ -1179,43 +1317,35 @@ function planner() {
           "</button>"
       : "",
   );
+  const fields = ends.map((point, i) => {
+    const label = i ? "Destino" : "Origen";
+    const name = esc(point?.name || (i ? "Elige destino" : "Elige origen"));
+    return '<button class="field' + (!track && field === i ? " current" : "") +
+      '" onclick="editEnd(' + i + ')" aria-label="Editar ' + label.toLowerCase() +
+      ' · ' + name + '"' + (routing ? " disabled" : "") + '>' +
+      icon(i ? "map-pin" : "circle-dot") +
+      '<span>' + name + '</span></button>';
+  }).join("");
   $("list").innerHTML =
+    '<div class="route-fields"><div>' + fields +
+    '</div><button aria-label="Intercambiar" onclick="swapEnds()">' +
+    icon("arrow-down-up") + "</button></div>" +
     (detailsOpen && report ? report : "") +
     (track
       ? '<button class="primary" onclick="finishRoute()">Finalizar ruta</button>'
-      : '<div class="route-fields"><div>' +
-        ends
-          .map(
-            (p, i) =>
-              '<button class="field ' +
-              (field === i ? "current" : "") +
-              '" onclick="field=' +
-              i +
-              ';planner()" aria-label="' +
-              (i ? "Destino" : "Origen") +
-              " · " +
-              esc(p?.name || "Elegir punto") +
-              '">' +
-              icon(i ? "map-pin" : "circle-dot") +
-              "<span>" +
-              esc(p?.name || (i ? "Elige destino" : "Elige origen")) +
-              "</span></button>",
-          )
-          .join("") +
-        '</div><button aria-label="Intercambiar" onclick="swapEnds()">' +
-        icon("arrow-down-up") +
-        "</button></div>" +
-        (report ? "" : result) +
-        (!ends[0] || !ends[1]
+      : result +
+        (!routing && (previousRoute?.editing || !ends[0] || !ends[1])
           ? "<small>Toca el mapa o busca una parada.</small>"
           : "") +
-        (!report && !routing
-          ? '<button class="primary" onclick="calculate()">Calcular ruta</button>'
+        (routing ? "" : '<button class="primary" onclick="calculate()">' +
+          (previousRoute?.editing ? "Recalcular ruta" : "Calcular ruta") + "</button>") +
+        (previousRoute?.editing
+          ? '<button class="cancel-edit" onclick="plan()">Cancelar edición</button>'
           : ""));
   render();
 }
 function swapEnds() {
-  if (track) return;
+  if (track) editEnd(0);
   ends.reverse();
   if (ends.some((p) => p?.followLocation)) locateIfGranted();
   field = 0;
@@ -1357,7 +1487,7 @@ function displayRoute(useSafe) {
   showingSafe = useSafe;
   report = nextReport;
   bikePercent = analysis.percent;
-  $("route").classList.add("active");
+  updateRouteButton();
   $("list").scrollTop = 0;
   showNetwork();
 
@@ -1378,7 +1508,7 @@ async function calculate() {
   if (routing || track) return;
   if (offline) return notify("Conéctate para calcular una nueva ruta en bici.");
   if (!ends[0] || !ends[1]) return notify("Selecciona el origen y el destino.");
-  const preferSafe = defaultProfile.value === "safety";
+  const preferSafe = previousRoute?.editing ? previousRoute.showingSafe : defaultProfile.value === "safety";
   const v = ++version;
   routing = true;
   report = "";
@@ -1476,15 +1606,24 @@ async function calculate() {
 }
 map.on("moveend", pins).on("click", (e) => {
   if (performance.now() < ignoreTapUntil) return;
-  if (mode === "route" && !track && !routing)
-    setEnd({
-      pos: [e.latlng.lat, e.latlng.lng],
-      name: "Punto del mapa " + (field ? "B" : "A"),
-    });
-  else if (mobile()) main.className = "mini";
+  const place = mode === "route" && !track && !routing;
+  const onTap = () => {
+    if (place)
+      setEnd({
+        pos: [e.latlng.lat, e.latlng.lng],
+        name: "Punto del mapa " + (field ? "B" : "A"),
+      });
+    else if (mobile()) main.className = "mini";
+  };
+  if (lastTap && performance.now() - lastTap.time < doubleTapDelay) {
+    const currentVersion = version;
+    pendingTap = setTimeout(() => {
+      if (currentVersion === version) onTap();
+    }, doubleTapDelay);
+  } else onTap();
 });
 $("fav").onclick = () => home(mode === "fav" ? "home" : "fav");
-$("route").onclick = () => plan();
+$("route").onclick = () => plan(track || previousRoute ? undefined : pin);
 let ignoreTapUntil = 0;
 function clearPin() {
   pin?.marker.remove();
@@ -1502,9 +1641,101 @@ function dropPin(latlng) {
   home();
   $("list").scrollTop = 0;
 }
-map.on("contextmenu", (e) => dropPin(e.latlng));
+map.on("contextmenu", (e) => {
+  if (!zoomDrag) dropPin(e.latlng);
+});
 let hold;
 const surface = $("map");
+const doubleTapDelay = 300;
+let firstTouch, lastTap, zoomDrag, pendingTap;
+function zoomCenter(drag, zoom) {
+  return map.unproject(map.project(drag.anchor, zoom).subtract(drag.offset), zoom);
+}
+// Usar el mismo ciclo de movimiento que el gesto de pinza de Leaflet.
+// Solo se ajusta al nivel de las teselas al levantar el dedo.
+function finishZoomDrag(cancelled) {
+  const drag = zoomDrag;
+  zoomDrag = null;
+  if (!drag) return;
+  cancelAnimationFrame(drag.frame);
+  if (!drag.moved) {
+    if (!cancelled) map.setZoomAround(drag.point, drag.zoom + 1);
+    return;
+  }
+  const zoom = Math.round(drag.target);
+  const center = zoomCenter(drag, zoom);
+  if (!cancelled && map._zoomAnimated && motion().animate && zoom !== map.getZoom())
+    map._animateZoom(center, zoom, true, map.options.zoomSnap);
+  else {
+    map._move(center, zoom);
+    map._moveEnd(true);
+  }
+}
+// Capturar el segundo toque antes de que Leaflet empiece a desplazar el mapa.
+surface.addEventListener("touchstart", (event) => {
+  const previous = lastTap;
+  finishZoomDrag(true);
+  lastTap = firstTouch = null;
+  if (event.touches.length !== 1 ||
+      event.target.closest(".leaflet-control,.leaflet-marker-icon")) return;
+  const touch = event.touches[0];
+  const point = map.mouseEventToContainerPoint(touch);
+  const time = performance.now();
+  if (!previous || time - previous.time > doubleTapDelay ||
+      point.distanceTo(previous.point) > 32) {
+    firstTouch = { point, time };
+    return;
+  }
+  clearTimeout(pendingTap);
+  clearTimeout(hold);
+  event.preventDefault();
+  event.stopImmediatePropagation();
+  map._stop();
+  zoomDrag = {
+    point, zoom: map.getZoom(), moved: false,
+    anchor: map.containerPointToLatLng(point),
+    offset: point.subtract(map.getSize().divideBy(2)),
+  };
+}, { capture: true, passive: false });
+surface.addEventListener("touchmove", (event) => {
+  if (!firstTouch && !zoomDrag) return;
+  const point = map.mouseEventToContainerPoint(event.touches[0]);
+  if (firstTouch) {
+    if (point.distanceTo(firstTouch.point) > 10) firstTouch = null;
+    return;
+  }
+  event.preventDefault();
+  const drag = zoomDrag;
+  const dy = point.y - drag.point.y;
+  if (!drag.moved) {
+    if (Math.abs(dy) <= 5) return;
+    drag.moved = true;
+    map._moveStart(true, false);
+  }
+  const distance = Math.sign(dy) * Math.max(0, Math.abs(dy) - 5);
+  drag.target = Math.max(map.getMinZoom(), Math.min(map.getMaxZoom(),
+    drag.zoom + distance / 54));
+  if (drag.frame != null) return;
+  drag.frame = requestAnimationFrame(() => {
+    drag.frame = null;
+    if (drag.target !== map.getZoom())
+      map._move(zoomCenter(drag, drag.target), drag.target, { pinch: true, round: false });
+  });
+}, { capture: true, passive: false });
+surface.addEventListener("touchend", () => {
+  const time = performance.now();
+  if (firstTouch && time - firstTouch.time < doubleTapDelay)
+    lastTap = { point: firstTouch.point, time };
+  if (zoomDrag) {
+    finishZoomDrag(false);
+    ignoreTapUntil = time + 350;
+  }
+  firstTouch = null;
+}, true);
+surface.addEventListener("touchcancel", () => {
+  finishZoomDrag(true);
+  firstTouch = lastTap = null;
+}, true);
 surface.addEventListener("pointerdown", (e) => {
   clearTimeout(hold);
   if (
@@ -1641,6 +1872,13 @@ async function locate(automatic = false) {
     );
   }
 }
+$("bizi-toggle").onclick = function () {
+  showDocks = !showDocks;
+  this.title = showDocks ? "Mostrar bicis disponibles" : "Mostrar anclajes libres";
+  this.setAttribute("aria-label", this.title);
+  this.innerHTML = icon(showDocks ? "bike" : "circle-parking");
+  pins();
+};
 $("gps").onclick = () => locate();
 
 let triedOnResume = false;
@@ -1729,6 +1967,7 @@ const edge = $("sheet-edge");
 function startDrag(e) {
   if (
     !mobile() ||
+    (e.target === edge && !sheetSwipedAway && hiddenTypes.has(lastFilter)) ||
     !e.isPrimary ||
     e.button !== 0 ||
     !e.target.closest("#title,#handle,#sheet-edge")
@@ -1752,7 +1991,7 @@ function moveDrag(e) {
     sheet.style.transition = "none";
     if (gesture.fromEdge) {
       if (gesture.wasSwipedAway) setSheetSwipedAway(false);
-      else choose(hiddenTypes.has(lastFilter) ? 4 : lastFilter);
+      else choose(lastFilter);
     }
     main.setAttribute("data-dragging", "");
   }

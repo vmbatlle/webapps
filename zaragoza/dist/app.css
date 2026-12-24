@@ -297,19 +297,24 @@ b.line {
   border-radius: 5px;
 }
 .pin {
-  width: 36px;
-  height: 36px;
-  border: 3px solid white;
+  width: 100%;
+  height: 100%;
+  border: 2px solid white;
   box-shadow: 0 2px 6px #19304a44;
 }
 .pin svg {
-  width: 19px;
-  height: 19px;
+  width: 66%;
+  height: 66%;
+  stroke-width: 2.4;
+}
+.bizi-pin svg {
+  width: 16px;
+  height: 16px;
   stroke-width: 2.4;
 }
 .pin:hover,
 .chosen {
-  transform: scale(1.2);
+  outline: 2px solid var(--c);
 }
 .dot {
   width: 21px;
@@ -340,9 +345,18 @@ aside button {
   height: 48px;
   font-size: 24px;
 }
-aside button + button {
-  border-top: 1px solid #eee;
+#bizi-toggle[hidden] {
+  display: none;
+}
+#bizi-toggle {
+  background: #007859;
+  color: white;
+}
+aside div button {
   border-radius: 0;
+}
+aside div button + button {
+  border-top: 1px solid #eee;
 }
 #handle,
 #toast:empty {
@@ -387,6 +401,9 @@ h3 {
 .time {
   color: #008964;
   font-size: 18px;
+}
+#map .leaflet-control-attribution:empty {
+  display: none;
 }
 #map .leaflet-control-attribution {
   margin: 0;
@@ -643,7 +660,7 @@ b.bus-line {
   #top,
   .row,
   .filters button,
-  aside button + button {
+  aside div button + button {
     border-color: var(--edge);
   }
   #handle:before {
@@ -731,9 +748,29 @@ b.bus-line {
   }
 }
 
-.pin.bizi-pin {
-  width: 100%;
-  grid-template-columns: 1fr 1fr;
+.bizi-marker {
+  filter: drop-shadow(0 2px 3px #19304a55);
+}
+.bizi-tip {
+  position: absolute;
+  left: 0;
+  top: 26px;
+  overflow: visible;
+}
+.bizi-tip.up {
+  top: -10px;
+  transform: scaleY(-1);
+}
+.bizi-pin {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  width: 56px;
+  height: 28px;
+  border: 2px solid white;
+  color: white;
   border-radius: 18px;
   overflow: hidden;
   background: #007859;
@@ -742,21 +779,12 @@ b.bus-line {
     sans-serif;
   font-variant-numeric: tabular-nums;
 }
-.bizi-pin span {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 4px;
-  width: 100%;
-  height: 100%;
-}
-.bizi-pin span + span {
+.bizi-pin.docks {
   color: #075b47;
   background: #e4fff5;
 }
 .bizi-pin:hover,
 .bizi-pin.chosen {
-  transform: none;
   outline: 2px solid #005541;
 }
 
@@ -938,6 +966,10 @@ b.bus-line {
   flex: 1;
   min-width: 0;
 }
+.cancel-edit {
+  width: 100%;
+  margin-top: 6px;
+}
 .route-fields .field span {
   overflow: hidden;
   text-overflow: ellipsis;
@@ -1093,7 +1125,14 @@ header:has(dialog[open]) {
   color: white;
 }
 @media (max-width: 350px) {
-  #route {
+  #route.active {
+    font-size: 13px;
+    white-space: nowrap;
+  }
+  #route.active svg {
+    display: none;
+  }
+  #route:not(.active) {
     font-size: 0;
     gap: 0;
   }
@@ -1307,7 +1346,26 @@ main section[hidden] {
   line-height: 1.4;
   font-size: 13px;
 }
+#offline-options #offline-state:empty {
+  display: none;
+}
 #offline-state {
   color: var(--blue);
   font-weight: 600;
+}
+
+.rack-options {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 10px 0;
+}
+.rack-options button {
+  padding: 10px;
+  font-size: 13px;
+  box-shadow: inset 0 0 0 1px #8895a766;
+}
+.rack-options button[aria-pressed="true"] {
+  color: white;
+  background: #2059ef;
 }

@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="es" data-build="feb112f6cc2e7adc">
+<html lang="es" data-build="9fc1059395fed1b4">
   <head>
     <meta charset="utf-8" />
     <meta
@@ -59,7 +59,7 @@
       })();
     </script>
     <link rel="stylesheet" href="leaflet.css?v=337bfca5cabd03b3" />
-    <link rel="stylesheet" href="app.css?v=ea93712b6e92da38" />
+    <link rel="stylesheet" href="app.css?v=a9dcbc5bdb4ae308" />
   </head>
   <body>
     <div id="map"></div>
@@ -105,10 +105,9 @@
               <option value="osm">OpenStreetMap (OSM)</option>
             </select>
           </label>
-          <small>En automático, el ahorro de datos activa el mapa local. Sin conexión siempre se usa el mapa local.</small>
-          <small id="offline-state" role="status">Preparando la copia local…</small>
           <label>Ahorro de datos<input id="save-data" type="checkbox" /></label>
-          <small>Consulta llegadas y bicicletas solo al pedirlo. Si eliges OSM, el mapa seguirá usando datos.</small>
+          <small>Consulta llegadas y bicicletas solo al pedirlo.</small>
+          <small id="offline-state" role="status"></small>
         </fieldset>
         <fieldset id="services">
           <legend>Mostrar en el mapa y las búsquedas</legend>
@@ -163,6 +162,7 @@
             dirección IP al conectar.
           </p>
           <p>Fuentes y condiciones de uso</p>
+          <p>El plano local se ha elaborado con datos de la jerarquía viaria del Ayuntamiento de Zaragoza (IDEZar).</p>
           <a href="https://www.zaragoza.es/sede/portal/aviso-legal#condiciones"
             >Ayuntamiento de Zaragoza</a
           >
@@ -179,8 +179,8 @@
       </dialog>
       <button id="fav" aria-label="Favoritos">
         <i data-lucide="heart"></i>Favoritos</button
-      ><button id="route" aria-label="Ruta en bici" class="primary">
-        <i data-lucide="route"></i>Ruta en bici
+      ><button id="route" class="primary">
+        <i data-lucide="route"></i><span>Ruta en bici</span>
       </button>
     </header>
     <main>
@@ -194,6 +194,9 @@
     </main>
     <div id="cycle-key" hidden aria-label="Red ciclista municipal"></div>
     <aside>
+      <button id="bizi-toggle" hidden aria-label="Mostrar anclajes libres" title="Mostrar anclajes libres">
+        <i data-lucide="circle-parking"></i>
+      </button>
       <button id="gps" aria-label="Mi ubicación">
         <i data-lucide="locate-fixed"></i>
       </button>
@@ -210,35 +213,46 @@
     <script src="cycleways.js?v=87c2ebc795f84de4"></script>
     <script src="streets.js?v=699339b8b62eda15"></script>
     <script src="basemap.js?v=357792d4b0b71039"></script>
-    <script src="local-map.js?v=942af1db713747d3"></script>
+    <script src="local-map.js?v=c14ca449e0adce93"></script>
     <script src="cycling.js?v=4b8ea9d5ebd05fbc"></script>
-    <script src="app.js?v=2f776f699ec0f115"></script>
+    <script src="app.js?v=1a2d0b0085e9a4d0"></script>
     <script>
       window.addEventListener("DOMContentLoaded", async () => {
         const status = document.getElementById("offline-state");
+        const name = "zarago-offline-" + document.documentElement.dataset.build;
+        const check = async () => {
+          try {
+            if (await caches.match("/", { cacheName: name })) {
+              status.textContent = "Disponible sin conexión en este dispositivo.";
+              return true;
+            }
+          } catch {
+            // El navegador puede impedir el acceso a la caché.
+          }
+          return false;
+        };
         try {
           const sw = navigator.serviceWorker;
-          const ready = async () => {
-            const name = "zarago-offline-" + document.documentElement.dataset.build;
-            if (await caches.match("/", { cacheName: name }))
-              status.textContent = "Disponible sin conexión en este dispositivo.";
-          };
-          sw.addEventListener("controllerchange", ready);
-          await ready();
-          if (document.documentElement.hasAttribute("data-offline")) return;
+          sw.addEventListener("controllerchange", check);
+          const offline = document.documentElement.hasAttribute("data-offline");
+          const available = await check();
+          if (offline) return;
           const registration = await sw.register("/sw.js", { updateViaCache: "none" });
-          if (registration.active && !registration.installing &&
-              !(await caches.has("zarago-offline-" + document.documentElement.dataset.build)))
+          const watch = () => {
+            const worker = registration.installing;
+            if (!worker) return;
+            worker.addEventListener("statechange", () => {
+              if (worker.state === "installed")
+                check();
+            });
+          };
+          registration.addEventListener("updatefound", watch);
+          watch();
+          if (!available && registration.active && !registration.installing)
             await registration.update();
-          const installing = registration.installing;
-          installing?.addEventListener("statechange", () => {
-            if (installing.state === "redundant")
-              status.textContent = "No se pudo actualizar la copia local.";
-          });
-          await sw.ready;
-          await ready();
+          await check();
         } catch {
-          status.textContent = "No se pudo preparar la copia local en este navegador.";
+          await check();
         }
       });
     </script>

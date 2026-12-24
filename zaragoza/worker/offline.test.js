@@ -55,3 +55,49 @@ test("Al perder la red solo se recupera la aplicación y sus archivos conocidos"
   const asset = code.match(/\/app\.js\?v=[0-9a-f]+/)[0];
   assert.equal(await (await sw.request(asset, "cors")).text(), "local");
 });
+
+const html = readFileSync(new URL("../dist/index.html", import.meta.url), "utf8");
+const init = html.slice(html.lastIndexOf("<script>") + 8, html.lastIndexOf("</script>"));
+
+async function offlineStatus(installing) {
+  const handlers = {};
+  const status = { textContent: "" };
+  const registration = { installing, active: {}, async update() {}, addEventListener() {} };
+  const listen = (event, fn) => { handlers[event] = fn; };
+  if (installing) installing.addEventListener = listen;
+  const cache = { async match() { return cache.complete; } };
+  runInNewContext(init, {
+    window: { addEventListener: listen },
+    document: {
+      getElementById: () => status,
+      documentElement: { dataset: { build: "test" }, hasAttribute: () => false },
+    },
+    navigator: { serviceWorker: { addEventListener: listen, register: async () => registration } },
+    caches: cache,
+  });
+  await handlers.DOMContentLoaded();
+  return { handlers, status, cache };
+}
+
+test("Una copia incompleta no muestra mensajes en ajustes", async () => {
+  assert.match(html, /id="offline-state" role="status"><\/small>/);
+  const { status } = await offlineStatus(null);
+  assert.equal(status.textContent, "");
+});
+
+test("La instalación silenciosa solo anuncia la copia confirmada", async () => {
+  const { status, handlers, cache } = await offlineStatus({});
+  assert.equal(status.textContent, "");
+  cache.complete = true;
+  await handlers.controllerchange();
+  assert.match(status.textContent, /Disponible sin conexión/);
+});
+
+test("Una instalación fallida no muestra un aviso", async () => {
+  const worker = {};
+  const { handlers, status } = await offlineStatus(worker);
+  worker.state = "redundant";
+  handlers.statechange();
+  await new Promise(setImmediate);
+  assert.equal(status.textContent, "");
+});

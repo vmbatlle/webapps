@@ -2,7 +2,6 @@
 function municipalMap() {
   const layer = L.gridLayer({
     tileSize: 512, keepBuffer: 1, updateWhenIdle: true,
-    attribution: "Plano local · Ayto. Zaragoza",
   });
   const roads = cityRoads.map(([kind, name, geometry]) => {
     const path = typeof geometry === "number" ? streets30[geometry] : geometry;
