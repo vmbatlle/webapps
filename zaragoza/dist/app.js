@@ -135,7 +135,7 @@ const markers = L.layerGroup().addTo(map),
     zIndexOffset: 600,
     interactive: false,
     icon: L.divIcon({ className: "dot", iconSize: [21, 21] }),
-  }).addTo(map);
+  });
 const motion = () => ({
   animate: !matchMedia("(prefers-reduced-motion: reduce)").matches,
   duration: 0.65,
@@ -1472,8 +1472,8 @@ function freshPosition() {
         located = true;
         lastFix = timestamp || Date.now();
         localStorage.zaraLocation = "on";
+        dot.setLatLng(ref).addTo(map);
         updateDot();
-        dot.setLatLng(ref);
       })
       .finally(() => {
         pendingFix = null;
@@ -1505,7 +1505,15 @@ async function locate(automatic = false) {
     initialField = field,
     initialVersion = version;
   try {
-    await freshPosition();
+    try {
+      await freshPosition();
+    } catch (error) {
+      // El GPS puede tardar en estar disponible al arrancar.
+      if (!automatic || !first || ![2, 3].includes(error.code)) throw error;
+      await new Promise((resolve) => setTimeout(resolve, 1500));
+      if (document.hidden || request !== locationRequest) return;
+      await freshPosition();
+    }
     if (request !== locationRequest) return;
     if (automatic) {
       if (
@@ -1527,7 +1535,7 @@ async function locate(automatic = false) {
         map.getCenter().equals(initialCenter) &&
         map.getZoom() === initialZoom
       )
-        focus(ref, 16);
+        focus(ref, 16, true);
       if (!pin && (mode === "home" || mode === "fav")) draw();
       if (!pin && mode === "detail") {
         detailHeading(selected);
@@ -1565,23 +1573,37 @@ async function locate(automatic = false) {
 }
 $("gps").onclick = () => locate();
 
+let triedOnResume = false;
 async function locateIfGranted() {
   updateDot();
-  if (document.hidden) return;
+  if (document.hidden || !navigator.geolocation) return;
+  if (pendingFix) return pendingFix.catch(() => {});
   const request = locationRequest;
   let permission;
   try {
     permission = await navigator.permissions?.query({ name: "geolocation" });
   } catch {}
-  if (
-    request === locationRequest &&
-    !pendingFix &&
-    (permission?.state === "granted" ||
-      (!permission && localStorage.zaraLocation === "on"))
-  )
-    return locate(true);
+  if (document.hidden || request !== locationRequest) return;
+  const state = permission?.state;
+  if (state === "denied") {
+    localStorage.removeItem("zaraLocation");
+    return;
+  }
+  // WebKit puede informar de "prompt" al reabrir una app ya autorizada.
+  // Evitar que el temporizador repita una posible petición de permiso.
+  if (state !== "granted" && localStorage.zaraLocation !== "on") return;
+  if (state === "prompt" && triedOnResume) return;
+  triedOnResume = true;
+  return locate(true);
 }
-document.addEventListener("visibilitychange", locateIfGranted);
+document.addEventListener("visibilitychange", () => {
+  if (document.hidden) {
+    if (!pendingFix) triedOnResume = false;
+  } else locateIfGranted();
+});
+window.addEventListener("pageshow", (event) => {
+  if (event.persisted && !document.hidden && !triedOnResume) locateIfGranted();
+});
 setInterval(locateIfGranted, 45000);
 const sheet = main.querySelector("section");
 let gesture,

@@ -98,7 +98,7 @@ Una ruta calculada se conserva al consultar fichas y favoritos durante la sesió
 
 Al abrir el planificador y al intercambiar los extremos se actualiza «Mi ubicación» si hay permiso. Antes de calcular, se espera una posición nueva cuando se usa ese origen o destino. Si falla la lectura, se puede reintentar o elegir un punto manualmente. Las posiciones elegidas en el mapa y las rutas ya calculadas se mantienen fijas.
 
-Con permiso concedido se solicita la ubicación al abrir, al volver a primer plano y cada 45 segundos con la página visible. Si el navegador no permite consultar el permiso, se reintenta tras una activación previa en ese dispositivo. Si iOS exige una nueva autorización, usa el botón de ubicación. El punto es azul con una posición reciente y gris sin ella o al superar dos minutos. El centro inicial es Plaza de España. No se guardan coordenadas.
+Con permiso concedido se solicita la ubicación al abrir, al volver a primer plano y cada 45 segundos con la página visible. Si iOS devuelve `prompt` tras una autorización previa, ZaraGo intenta obtener la posición una vez al abrir o volver a la app. El temporizador no repite esa solicitud de permiso. Si la primera lectura automática falla por tiempo de espera o por falta temporal de señal, se reintenta una vez tras 1,5 segundos. Con el permiso denegado no hay intentos automáticos. Plaza de España sirve de referencia inicial, sin marcador de ubicación. El punto aparece al recibir la posición y pasa de azul a gris tras dos minutos. No se guardan coordenadas.
 
 ## Información legal de la beta
 
