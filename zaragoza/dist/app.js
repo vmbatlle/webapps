@@ -1,6 +1,6 @@
 const $ = (id) => document.getElementById(id),
   main = document.querySelector("main"),
-  mobile = () => innerWidth <= 760;
+  mobile = () => innerWidth <= 760 || (innerHeight <= 500 && matchMedia("(pointer: coarse)").matches);
 const types = ["Bus", "Tranvía", "Bizi", "Aparcabicis", "Todos"],
   colors = ["#2360ed", "#933ee7", "#009c71", "#324766", "#2059ef"],
   icons = ["bus-front", "tram-front", "bike", "circle-parking", "layout-grid"];
@@ -607,15 +607,16 @@ function choose(t) {
   panel();
   if (filter === 2) refresh();
 }
-function home(m = "home") {
+function home(m = "home", listState = null) {
   if (m !== "route") restoreRoute();
   version++;
   routing = false;
   selected = null;
-  q = "";
+  q = listState?.query ?? "";
   mode = m;
-  main.className = "";
+  main.className = listState?.size ?? "";
   panel();
+  if (listState) $("list").scrollTop = listState.scroll;
 }
 function tramBadge() {
   return '<b class="line" style="--c:' + colors[1] + '">L1</b>';
@@ -650,15 +651,11 @@ function rows() {
           "</div>",
       )
       .join("") +
-    "<p>" +
     (a.length
-      ? "Distancias en línea recta desde " +
-        (pin ? "el pin" : located ? "tu ubicación" : "Plaza de España") +
-        "."
+      ? ""
       : mode === "fav"
-        ? "Pulsa el corazón de una parada para guardarla."
-        : "Sin resultados. Prueba otra búsqueda.") +
-    "</p>";
+        ? "<p>Pulsa el corazón de una parada para guardarla.</p>"
+        : "<p>Sin resultados. Prueba otra búsqueda.</p>");
   $("list").scrollTop = scroll;
   render();
 }
@@ -742,10 +739,12 @@ function cycleReport(analysis) {
   );
 }
 function toggleReport() {
-  detailsOpen = !detailsOpen;
-  if (mobile()) main.className = detailsOpen ? "large" : "mini";
-  planner();
-  $("list").scrollTop = 0;
+  if (mobile()) {
+    main.className = main.className === "large" ? "" : "large";
+  } else {
+    detailsOpen = !detailsOpen;
+  }
+  syncRouteSheet();
 }
 function draw() {
   showNetwork();
@@ -786,11 +785,22 @@ function draw() {
   }
   pins();
 }
+let favoriteListState = null;
+function closePoint() {
+  if (favoriteListState) home("fav", favoriteListState);
+  else home();
+  favoriteListState = null;
+}
 function openPoint(i, { recenter = true } = {}) {
   let p = all[i];
   if (mode === "route") {
     setEnd(p, { recenter });
     return;
+  }
+  if (mode !== "detail") {
+    favoriteListState = mode === "fav"
+      ? { query: q, size: main.className, scroll: $("list").scrollTop }
+      : null;
   }
   clearLine();
   setSheetSwipedAway(false);
@@ -829,7 +839,7 @@ function detailHeading(p) {
     dist(p) +
     "</small></h2>" +
     heart(p) +
-    '<button aria-label="Cerrar" onclick="home()">' +
+    '<button aria-label="Cerrar" onclick="closePoint()">' +
     icon("x") +
     "</button>";
 }
@@ -1254,7 +1264,7 @@ function setEnd(p, { recenter = true } = {}) {
   panel();
 }
 function routeSummary(route) {
-  let summaryText =
+  const summaryText =
     cycling.travelMinutes(
       route.length,
       route.analysis.rows,
@@ -1264,58 +1274,33 @@ function routeSummary(route) {
     " min · " +
     (route.length / 1000).toFixed(2) +
     " km";
-  if (route.elevation) {
-    const { up, down } = route.elevation;
-    summaryText +=
-      '<small class="elevation" aria-label="Subida acumulada ' +
-      up +
-      " metros" +
-      (down === null ? "" : ", bajada acumulada " + down + " metros") +
-      '">↑ ' +
-      up +
-      " m" +
-      (down === null ? "" : " · ↓ " + down + " m") +
-      "</small>";
-  }
   return summaryText;
 }
+function routeOptions(route) {
+  const buttons = ["Más corta", "Segura"].map((name, i) => {
+    const safe = Boolean(i);
+    const available = safe ? alternatives.safe : alternatives.shortest;
+    return '<button aria-pressed="' + (safe === showingSafe) +
+      '" onclick="switchRoute(' + safe + ')"' + (available ? "" : " disabled") +
+      ">" + name + "</button>";
+  });
+  const elevation = route.elevation;
+  return '<div class="switch-route" role="group" aria-label="Tipo de ruta">' +
+    buttons.join("") + "</div>" +
+    (elevation ? '<div class="elevation"><span>Desnivel</span><b aria-label="Subida de ' +
+      elevation.up + ' metros">↑ ' + elevation.up + ' m</b>' +
+      (elevation.down === null ? "" : '<b aria-label="Bajada de ' + elevation.down +
+      ' metros">↓ ' + elevation.down + ' m</b>') + "</div>" : "");
+}
 function planner() {
+  const route = track && (showingSafe ? alternatives.safe : alternatives.shortest);
   heading(
-    report
-      ? routeSummary(showingSafe ? alternatives.safe : alternatives.shortest) +
-          '<small class="bike-share">' +
-          bikePercent +
-          "% por vías ciclistas</small>"
-      : "Ruta en bici",
-    report
-      ? '<div class="switch-route" role="group" aria-label="Tipo de ruta">' +
-          [false, true]
-            .map(
-              (safe) =>
-                '<button aria-pressed="' +
-                (safe === showingSafe) +
-                '" onclick="switchRoute(' +
-                safe +
-                ')" ' +
-                ((safe ? alternatives.safe : alternatives.shortest)
-                  ? ""
-                  : "disabled") +
-                ">" +
-                (safe ? "Segura" : "Más corta") +
-                "</button>",
-            )
-            .join("") +
-          "</div>" +
-          '<button class="report-toggle" aria-expanded="' +
-          detailsOpen +
-          '" onclick="toggleReport()">' +
-          ((showingSafe ? alternatives.safe : alternatives.shortest).analysis
-            .wrongWay
-            ? icon("triangle-alert")
-            : "") +
-          (detailsOpen ? "Ocultar" : "Detalles") +
-          "</button>"
-      : "",
+    route ? routeSummary(route) +
+      '<small class="bike-share">' + (showingSafe ? "Segura" : "Más corta") +
+      ' · ' + bikePercent + '% por vías ciclistas</small>' : "Ruta en bici",
+    route ? '<button class="report-toggle" aria-controls="route-details" onclick="toggleReport()">' +
+      (route.analysis.wrongWay ? icon("triangle-alert") : "") +
+      '<span>Detalles</span></button>' : "",
   );
   const fields = ends.map((point, i) => {
     const label = i ? "Destino" : "Origen";
@@ -1326,14 +1311,14 @@ function planner() {
       icon(i ? "map-pin" : "circle-dot") +
       '<span>' + name + '</span></button>';
   }).join("");
-  $("list").innerHTML =
-    '<div class="route-fields"><div>' + fields +
+  const editor = '<div class="route-fields"><div>' + fields +
     '</div><button aria-label="Intercambiar" onclick="swapEnds()">' +
-    icon("arrow-down-up") + "</button></div>" +
-    (detailsOpen && report ? report : "") +
-    (track
-      ? '<button class="primary" onclick="finishRoute()">Finalizar ruta</button>'
-      : result +
+    icon("arrow-down-up") + "</button></div>";
+  $("list").innerHTML = route
+    ? '<div id="route-overview">' + routeOptions(route) + editor + '</div>' +
+      '<div id="route-details"><h3>Tipos de vía</h3>' + report +
+      '<button class="primary" onclick="finishRoute()">Finalizar ruta</button></div>'
+    : editor + (result +
         (!routing && (previousRoute?.editing || !ends[0] || !ends[1])
           ? "<small>Toca el mapa o busca una parada.</small>"
           : "") +
@@ -1343,6 +1328,13 @@ function planner() {
           ? '<button class="cancel-edit" onclick="plan()">Cancelar edición</button>'
           : ""));
   render();
+  routeLayout.disconnect();
+  if (route) {
+    for (const id of ["title", "route-overview", "route-details", "handle"]) {
+      routeLayout.observe($(id));
+    }
+    syncRouteSheet();
+  }
 }
 function swapEnds() {
   if (track) editEnd(0);
@@ -1493,12 +1485,12 @@ function displayRoute(useSafe) {
 
   result = "";
   setSheetSwipedAway(false);
-  main.className = mobile() ? (detailsOpen ? "large" : "mini") : "";
+  if (!mobile() || !$("route-overview")) main.className = mobile() ? "mini" : "";
   map.flyToBounds(track.getBounds(), {
     ...motion(),
-    paddingTopLeft: mobile() ? [28, 198] : [490, 50],
+    paddingTopLeft: mobile() ? [28, Math.min(198, map.getSize().y * 0.53)] : [490, 50],
     paddingBottomRight: mobile()
-      ? [30, 163 + (route.elevation ? 22 : 0)]
+      ? [30, Math.min(map.getSize().y * 0.36, (main.className === "mini" ? parseFloat(main.style.getPropertyValue("--route-mini")) || 100 : sheet.offsetHeight) + 22)]
       : [75, 55],
     maxZoom: 18,
   });
@@ -1922,14 +1914,56 @@ function setSheetSwipedAway(hidden) {
   main.toggleAttribute("data-no-sheet", hidden);
   sheet.inert = hidden;
 }
+// Medir el contenido independiente del alto animado de la tarjeta.
+const routeLayout = new ResizeObserver(measureRouteSheet);
+function measureRouteSheet() {
+  const overview = $("route-overview");
+  if (!overview || !mobile()) return;
+  const mini = $("handle").offsetHeight + $("title").offsetHeight +
+    parseFloat(getComputedStyle(sheet).paddingBottom);
+  document.body.style.setProperty("--route-offset", Math.ceil(mini) + "px");
+  const medium = mini + overview.offsetHeight;
+  const details = $("route-details");
+  const sideBySide = getComputedStyle($("list")).display === "grid";
+  const large = sideBySide
+    ? mini + Math.max(overview.offsetHeight, details.offsetHeight)
+    : medium + details.offsetHeight;
+  for (const [key, size] of Object.entries({mini, medium, large})) {
+    main.style.setProperty("--route-" + key, Math.ceil(size) + "px");
+  }
+}
+function syncRouteSheet() {
+  const details = $("route-details");
+  if (!details) return;
+  const mini = mobile() && main.classList.contains("mini");
+  const expanded = mobile() ? main.classList.contains("large") : detailsOpen;
+  const button = $("title").querySelector(".report-toggle");
+  if (!button) return;
+  button.setAttribute("aria-expanded", String(expanded));
+  button.querySelector("span").textContent = expanded ? "Menos" : "Detalles";
+
+  if (mini && $("list").contains(document.activeElement))
+    $("handle").focus({preventScroll:true});
+  $("route-overview").inert = mini;
+  details.inert = !expanded;
+  $("list").scrollTop = 0;
+  measureRouteSheet();
+}
+new MutationObserver(syncRouteSheet).observe(main, {attributes:true, attributeFilter:["class"]});
+window.addEventListener("resize", syncRouteSheet);
+function stepRouteSheet(up) {
+  const levels = ["mini", "", "large"];
+  const index = levels.indexOf(main.className);
+  main.className = levels[Math.max(0, Math.min(2, index + (up ? 1 : -1)))];
+}
+
 // En Android, Atrás pliega la tarjeta sin perder la selección ni la ruta.
 function sheetExpanded() {
   return mobile() && !sheet.inert && !main.classList.contains("mini");
 }
 function collapseSheet() {
   if (!sheetExpanded()) return;
-  if (mode === "route" && track && detailsOpen) toggleReport();
-  else main.className = "mini";
+  main.className = "mini";
 }
 
 let sheetWatcher;
@@ -1959,7 +1993,7 @@ new MutationObserver(syncSheetBack).observe(main, {
   attributes: true,
   attributeFilter: ["class", "data-no-sheet"],
 });
-matchMedia("(max-width: 760px)").addEventListener("change", () => {
+matchMedia("(max-width: 760px), (max-height: 500px) and (pointer: coarse)").addEventListener("change", () => {
   if (!mobile() && sheetSwipedAway) setSheetSwipedAway(false);
   syncSheetBack();
 });
@@ -1996,7 +2030,7 @@ function moveDrag(e) {
     main.setAttribute("data-dragging", "");
   }
   const height = Math.min(
-    main.clientHeight - 145,
+    $("route-overview") ? main.clientHeight - 8 : main.clientHeight - 145,
     Math.max(0, gesture.height - dy),
   );
   sheet.style.height = height + "px";
@@ -2016,6 +2050,13 @@ function endDrag(e) {
     }
   } else if (visible < 40 && dy > 0 && !routing) {
     setSheetSwipedAway(true);
+  } else if ($("route-overview")) {
+    if (fromEdge) main.className = "mini";
+    const medium = parseFloat(main.style.getPropertyValue("--route-medium"));
+    if (dy < 0 && visible > medium + 45) main.className = "large";
+    else if (fromEdge) main.className = visible < medium / 2 ? "mini" : "";
+    else if (dy > 0 && visible < medium / 2) main.className = "mini";
+    else stepRouteSheet(dy < 0);
   } else if (fromEdge) {
     main.className =
       visible > main.clientHeight * 0.55
@@ -2053,7 +2094,10 @@ document.addEventListener(
   },
   true,
 );
-$("handle").onclick = () => (main.className = main.className ? "" : "large");
+$("handle").onclick = () => {
+  if ($("route-overview")) stepRouteSheet(main.className !== "large");
+  else main.className = main.className ? "" : "large";
+};
 function connectionChanged() {
   offline = !navigator.onLine;
   unavailableTiles = false;
