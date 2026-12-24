@@ -6,6 +6,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from urllib.request import urlopen
 
+from prepare_transit import build_transit
 from prepare_cycleways import URL as WFS_URL, build_cycleways, STREETS_URL, build_streets
 
 DIST = Path(__file__).resolve().parent / "dist"
@@ -105,6 +106,14 @@ def refresh(only="all", check=False, geojson=None, fetch=download, dist=DIST):
         print("Tramos a 30 km/h", len(streets))
         outputs["streets.js"] = ("streets30", streets)
 
+    if only in ("all", "points", "transit"):
+        if only == "transit":
+            raw = (dist / "data.js").read_text(encoding="utf-8")
+            points = json.loads(raw.removeprefix("const points = ").strip().removesuffix(";"))
+        routes = build_transit(points, fetch)
+        print("Líneas de bus y tranvía", len(routes))
+        outputs["transit.js"] = ("transit", routes)
+
     # Validar y serializar el conjunto antes de sustituir cada archivo completo.
     pending = {}
     for filename, (name, value) in outputs.items():
@@ -128,7 +137,10 @@ def refresh(only="all", check=False, geojson=None, fetch=download, dist=DIST):
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--check", action="store_true", help="comparar sin escribir")
-    parser.add_argument("--only", choices=["all", "points", "cycleways", "streets"], default="all")
+    parser.add_argument(
+        "--only", choices=["all", "points", "cycleways", "streets", "transit"],
+        default="all", help="points incluye recorridos, transit usa el directorio local",
+    )
     parser.add_argument("geojson", nargs="?", type=Path, help="fichero WFS local para --only cycleways")
     args = parser.parse_args(argv)
     if args.geojson and args.only != "cycleways":

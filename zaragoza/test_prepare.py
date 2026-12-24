@@ -2,7 +2,7 @@
 import unittest
 from pathlib import Path
 from tempfile import TemporaryDirectory
-from unittest.mock import Mock
+from unittest.mock import Mock, patch
 
 from prepare import BIZI, RACKS, WFS_URL, build_cycleways, build_points, municipal, refresh
 
@@ -51,17 +51,32 @@ class PrepareTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "desconocido"):
             build_cycleways({"features": [feature], "totalFeatures": 1})
 
-    def test_check_and_failed_download_preserve_files(self):
+    @patch("prepare.build_transit", return_value={"L1": []})
+    def test_check_and_failed_download_preserve_files(self, transit):
         with TemporaryDirectory() as folder:
             dist = Path(folder)
             target = dist / "data.js"
             target.write_bytes(b"original")
+            routes = dist / "transit.js"
+            routes.write_bytes(b"previous")
             refresh("points", check=True, fetch=source, dist=dist)
+            self.assertEqual(routes.read_bytes(), b"previous")
             self.assertEqual(target.read_bytes(), b"original")
             with self.assertRaises(ValueError):
                 refresh(fetch=source, dist=dist)
             self.assertEqual(target.read_bytes(), b"original")
+            transit.side_effect = ValueError("Recorrido incompleto")
+            with self.assertRaises(ValueError):
+                refresh("points", fetch=source, dist=dist)
+            self.assertEqual(target.read_bytes(), b"original")
+            self.assertEqual(routes.read_bytes(), b"previous")
+            transit.side_effect = None
             refresh("points", fetch=source, dist=dist)
+            transit.assert_called_with(build_points(source), source)
+            self.assertTrue(routes.read_bytes().startswith(b"const transit = "))
+            transit.reset_mock()
+            refresh("transit", fetch=source, dist=dist)
+            transit.assert_called_once_with(build_points(source), source)
             self.assertTrue(target.read_bytes().startswith(b"const points = "))
 
     def test_only_official_limit_30(self):

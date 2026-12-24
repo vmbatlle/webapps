@@ -64,15 +64,18 @@ const busColors = new Map(
     N7: "#ffed00",
   }),
 );
+const defaultLineColor = "#475569";
 const busStyles = new Map(
   Array.from(busColors, ([line, color]) => [line, badgeStyle(color)]),
 );
-function busStyle(line) {
-  const key = String(line ?? "")
+function lineKey(line) {
+  return String(line ?? "")
     .trim()
     .toUpperCase()
     .replace(/^0+(?=\d)/, "");
-  return busStyles.get(key) ?? "";
+}
+function busStyle(line) {
+  return busStyles.get(lineKey(line)) ?? "";
 }
 function badgeStyle(bg) {
   // Elegir el texto de mayor contraste sin alterar el color de la línea.
@@ -88,7 +91,7 @@ function badgeStyle(bg) {
 }
 function busBadge(line) {
   const label = String(line ?? "").trim();
-  const style = busStyle(label) || "--c:#475569;color:white";
+  const style = busStyle(label) || badgeStyle(defaultLineColor);
   return (
     '<b class="line bus-line" style="' + style + '">' + esc(label) + "</b>"
   );
@@ -263,6 +266,8 @@ const destinationIcon = L.divIcon({
 });
 function pins() {
   markers.clearLayers();
+  if (mode !== "detail") clearLine();
+  if (lineLayer) return;
   if (mode === "route" && !q && (filter !== null || track)) {
     ends.forEach((v, i) => {
       if (v)
@@ -289,7 +294,8 @@ function pins() {
   let placed = [map.latLngToContainerPoint(ref)],
     bounds = map.getBounds(),
     group = sorted().filter((p) => bounds.contains(p.pos));
-  if (selected) group = [selected, ...group.filter((p) => p !== selected)];
+  if (activeLine) group = [selected];
+  else if (selected) group = [selected, ...group.filter((p) => p !== selected)];
   if (filter === 4 && !q)
     group.sort((a, b) =>
       a === selected
@@ -642,6 +648,7 @@ function openPoint(i, { recenter = true } = {}) {
     setEnd(p, { recenter });
     return;
   }
+  clearLine();
   setSheetSwipedAway(false);
   selected = p;
   mode = "detail";
@@ -703,6 +710,167 @@ function capacity(p) {
     (!status[p.id] ? "<small>Sin datos en directo</small>" : "")
   );
 }
+const transitStops = new Map(
+  all.filter((p) => p.t < 2).map((p) => [p.key, p]),
+);
+let activeLine = "", lineLayer, predictions = null;
+
+function clearLine() {
+  lineLayer?.remove();
+  lineLayer = null;
+  activeLine = "";
+}
+
+function lineParts(path, index) {
+  const i = Math.floor(index);
+  if (i === index) return [path.slice(0, i + 1), path.slice(i)];
+  const cut = path[i].map((x, j) => x + (index - i) * (path[i + 1][j] - x));
+  return [[...path.slice(0, i + 1), cut], [cut, ...path.slice(i + 1)]];
+}
+
+function routeForStop(line, routes, id) {
+  const first = routes?.find((r) => r.stops[id] != null);
+  if (!first || (line !== "CI1" && line !== "CI2")) return first;
+
+  // Cada mitad continúa en la otra. Empezar por la de la parada elegida.
+  const second = routes.find((r) => r !== first);
+  const same = (a, b) => a[0] === b[0] && a[1] === b[1];
+  if (!second || !same(first.path.at(-1), second.path[0]) ||
+      !same(second.path.at(-1), first.path[0])) return first;
+
+  const stops = { ...first.stops };
+  const offset = first.path.length - 1;
+  for (const [code, at] of Object.entries(second.stops))
+    stops[code] ??= offset + at;
+  return {
+    path: first.path.concat(second.path.slice(1)),
+    stops,
+    circular: true,
+  };
+}
+
+function addDirectionArrows(path, color, opacity) {
+  if (path.length < 2) return;
+  const arrows = L.polyline([], {
+    color, opacity, weight: 3, interactive: false, smoothFactor: 0,
+  }).addTo(lineLayer);
+  function drawArrows() {
+    const shapes = [];
+    const bounds = map.getPixelBounds().pad(0.1);
+    let a = map.project(path[0]), remaining = 65;
+    for (let i = 1; i < path.length; i++) {
+      const b = map.project(path[i]);
+      const length = a.distanceTo(b);
+      if (!length) continue;
+      const unit = b.subtract(a).divideBy(length);
+      const side = L.point(-unit.y, unit.x).multiplyBy(5);
+      while (remaining <= length) {
+        const tip = a.add(unit.multiplyBy(remaining));
+        if (bounds.contains(tip)) {
+          const base = tip.subtract(unit.multiplyBy(7));
+          shapes.push([base.add(side), tip, base.subtract(side)].map(
+            (point) => map.unproject(point),
+          ));
+        }
+        remaining += 130;
+      }
+      remaining -= length;
+      a = b;
+    }
+    arrows.setLatLngs(shapes);
+  }
+  drawArrows();
+  map.on("moveend", drawArrows);
+  arrows.once("remove", () => map.off("moveend", drawArrows));
+}
+
+function selectLine(line) {
+  const previous = activeLine;
+  clearLine();
+  const p = selected;
+  if (line !== previous) activeLine = line;
+  const routes = typeof transit !== "undefined" ? transit[activeLine] : null;
+  const route = routeForStop(activeLine, routes, p.id);
+  if (route) {
+    const color = p.t ? colors[1] : busColors.get(line) ?? defaultLineColor;
+    const index = route.stops[p.id];
+    const parts = lineParts(route.path, index);
+    lineLayer = L.featureGroup().addTo(map);
+    parts.forEach((path, i) => {
+      if (path.length < 2) return;
+      const opacity = i ? 1 : 0.32;
+      L.polyline(path, {
+        color, opacity, weight: 5, interactive: false,
+      }).addTo(lineLayer);
+      if (route.circular) addDirectionArrows(path, color, opacity);
+    });
+    for (const [id, at] of Object.entries(route.stops)) {
+      const stop = transitStops.get(p.t + "-" + id);
+      if (!stop || stop === p) continue;
+      const opacity = at < index ? 0.45 : 1;
+      L.circleMarker(stop.pos, {
+        radius: 5, weight: 3, color, opacity,
+        fillColor: "white", fillOpacity: opacity, bubblingMouseEvents: false,
+      })
+        .bindTooltip(esc(stop.name))
+        .on("click", () => {
+          openPoint(stop.i, { recenter: false });
+          selectLine(line);
+        })
+        .addTo(lineLayer);
+    }
+    L.circleMarker(p.pos, {
+      radius: 9, weight: 4, color, fillColor: "white", fillOpacity: 1,
+      interactive: false,
+    }).addTo(lineLayer);
+    if (mobile()) main.className = "";
+  }
+  pins();
+  showArrivals(p);
+}
+
+function showArrivals(p) {
+  const lines = p.t ? ["L1"] : [
+    ...p.info.split(","),
+    ...(predictions ?? []).map((a) => a.linea),
+    activeLine,
+  ];
+  const buttons = $("line-filter");
+  const keys = [...new Set(lines.map(lineKey).filter(Boolean))];
+  if (buttons.dataset.lines !== keys.join(",")) {
+    buttons.dataset.lines = keys.join(",");
+    buttons.replaceChildren();
+    for (const key of keys) {
+      const button = document.createElement("button");
+      button.type = "button";
+      button.dataset.line = key;
+      button.setAttribute("aria-label", "Filtrar línea " + key);
+      button.innerHTML = p.t ? tramBadge() : busBadge(key);
+      button.onclick = () => selectLine(key);
+      buttons.append(button);
+    }
+  }
+  for (const button of buttons.children)
+    button.setAttribute("aria-pressed", String(button.dataset.line === activeLine));
+
+  const missing = activeLine && !lineLayer
+    ? "<small>Sin trazado disponible para esta parada.</small>"
+    : "";
+  const visible = predictions?.filter(
+    (a) => !activeLine || p.t === 1 || lineKey(a.linea) === activeLine,
+  );
+  $("times").innerHTML = missing + (visible?.length
+    ? arrivals(p, visible)
+    : predictions === null
+      ? "Consultando llegadas…"
+      : '<div class="controls"><small>Sin previsiones' +
+        (activeLine ? " para la línea " + esc(activeLine) : "") +
+        "</small>" +
+        (p.t || /^\d+$/.test(p.id)
+          ? '<button onclick="detail(true)">Reintentar</button>'
+          : "") + "</div>");
+}
+
 function arrivals(p, destinations) {
   return (
     "<h3>Próximas llegadas</h3>" +
@@ -729,13 +897,13 @@ async function detail(update = false) {
   const urban = p.t === 0 && /^\d+$/.test(p.id);
   if (!update) {
     $("list").scrollTop = 0;
+    predictions = null;
     detailHeading(p);
     $("list").innerHTML =
       (p.t > 1
         ? '<div id="capacity">' + capacity(p) + "</div>"
-        : '<div id="times" aria-live="polite">' +
-          (urban || p.t === 1 ? "Consultando llegadas…" : "Sin previsiones") +
-          "</div>") +
+        : '<div id="line-filter" role="group" aria-label="Filtrar por línea"></div>' +
+          '<div id="times" aria-live="polite"></div>') +
       (urban
         ? '<a id="avanza" target="_blank" rel="noopener noreferrer" href="https://zaragoza-pasobus.avanzagrupo.com/frm_esquemaparadatime.php?poste=' +
           p.id +
@@ -754,10 +922,11 @@ async function detail(update = false) {
   }
   if (p.t > 1) return;
   if (!urban && p.t === 0) {
-    $("times").innerHTML =
-      '<div class="meta">' + meta(p) + " Sin previsiones</div>";
+    predictions = [];
+    showArrivals(p);
     return;
   }
+  if (!update) showArrivals(p);
   try {
     const endpoint = p.t ? "parada-tranvia/" : "poste-autobus/tuzsa-";
     const r = await get(api + endpoint + p.id + ".json");
@@ -771,19 +940,14 @@ async function detail(update = false) {
         .map((tiempo) => ({ ...a, minutos: null, tiempo }));
     });
     if (!destinations.length) throw new Error("Sin previsiones");
-    $("times").innerHTML = arrivals(p, destinations);
+    predictions = destinations;
     if (urban) $("avanza").hidden = true;
   } catch {
     if (v !== version || selected !== p || mode !== "detail") return;
-    const times = $("times");
     if (urban) $("avanza").hidden = false;
-    times.innerHTML =
-      '<div class="meta">' +
-      meta(p) +
-      "</div>" +
-      '<div class="controls"><small>Sin previsiones</small>' +
-      '<button onclick="detail()">Reintentar</button></div>';
+    predictions = [];
   }
+  showArrivals(p);
 }
 let loadingBizi = false;
 async function refresh() {
@@ -1428,8 +1592,46 @@ function setSheetSwipedAway(hidden) {
   main.toggleAttribute("data-no-sheet", hidden);
   sheet.inert = hidden;
 }
+// En Android, Atrás pliega la tarjeta sin perder la selección ni la ruta.
+function sheetExpanded() {
+  return mobile() && !sheet.inert && !main.classList.contains("mini");
+}
+function collapseSheet() {
+  if (!sheetExpanded()) return;
+  if (mode === "route" && track && detailsOpen) toggleReport();
+  else main.className = "mini";
+}
+
+let sheetWatcher;
+function syncSheetBack() {
+  if ("CloseWatcher" in window) {
+    if (!sheetExpanded()) {
+      sheetWatcher?.destroy();
+      sheetWatcher = null;
+    } else if (!sheetWatcher) {
+      sheetWatcher = new CloseWatcher();
+      sheetWatcher.addEventListener("close", collapseSheet);
+    }
+    return;
+  }
+  // Navegadores sin CloseWatcher. Mantener como máximo una entrada adicional.
+  if (sheetExpanded()) {
+    if (!history.state?.zaraSheet)
+      history.pushState({ zaraSheet: true }, "");
+  } else if (history.state?.zaraSheet) history.back();
+}
+if (!("CloseWatcher" in window))
+  window.addEventListener("popstate", (event) => {
+    if (!event.state?.zaraSheet) collapseSheet();
+    else syncSheetBack();
+  });
+new MutationObserver(syncSheetBack).observe(main, {
+  attributes: true,
+  attributeFilter: ["class", "data-no-sheet"],
+});
 matchMedia("(max-width: 760px)").addEventListener("change", () => {
   if (!mobile() && sheetSwipedAway) setSheetSwipedAway(false);
+  syncSheetBack();
 });
 const edge = $("sheet-edge");
 function startDrag(e) {
@@ -1523,6 +1725,7 @@ document.addEventListener(
 $("handle").onclick = () => (main.className = main.className ? "" : "large");
 focus(ref, 16, true);
 panel();
+syncSheetBack();
 locateIfGranted();
 refresh();
 setInterval(() => {

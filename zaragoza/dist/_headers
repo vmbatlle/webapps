@@ -54,3 +54,6 @@
 
 /streets.js
   Cache-Control: private, no-cache
+
+/transit.js
+  Cache-Control: private, no-cache

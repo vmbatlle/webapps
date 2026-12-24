@@ -34,24 +34,36 @@ Las cuatro primeras fuentes generan `dist/data.js` con filas de tipo, identifica
 
 Las llegadas se solicitan al abrir la ficha. Cada 45 segundos, con la página visible, se renuevan el estado de Bizi y las llegadas de la ficha abierta. Si faltan tiempos, se puede reintentar. En postes urbanos, «Ver en Avanza» abre la [página del poste](https://zaragoza-pasobus.avanzagrupo.com/frm_esquemaparadatime.php?poste=210) solo a petición del usuario. El enlace se oculta al recibir tiempos municipales.
 
-## Actualización del directorio y de la red ciclista
+### Filtrar llegadas por línea
+
+Pulsa el distintivo de una línea en la ficha para ver solo sus llegadas y las paradas del sentido seleccionado. El tramo ya recorrido se muestra translúcido. Toca otra parada del recorrido para cambiar el punto de referencia o vuelve a pulsar la línea para quitar el filtro.
+
+En Ci1 y Ci2 se unen los dos tramos de la misma línea para mostrar la vuelta completa. Las flechas indican el sentido de circulación. Solo se atenúa el recorrido entre la cabecera anterior y la parada elegida.
+
+Los trazados de `transit.js` se generan localmente con las capas de IDEZar `MU3_lineas_bus`, `MU3_paradas_BUS` y [MU3_lineas_tranvia](https://zaragoza.es/web/espacio-de-datos/servicio/catalogo/4007) y las [fichas municipales de líneas](https://zaragoza.es/web/espacio-de-datos/servicio/catalogo/335). Las paradas se proyectan sobre el trazado por sentido. Si falta la asignación del poste, se usa el recorrido más cercano de la línea anunciada a un máximo de 20 m. No se incluyen desvíos en directo. Cuando no hay recorrido asociado, la ficha permite filtrar igualmente y avisa de la falta de trazado. El filtro no solicita datos adicionales.
+
+## Actualización del directorio, los recorridos y la red ciclista
 
 Desde `zaragoza/` basta Python 3 con su biblioteca estándar. La actualización es manual. Los datos en directo, la paleta y las teselas quedan fuera de la descarga.
 
 ```sh
 bash refresh.sh --check            # Descarga, valida y compara sin escribir
-bash refresh.sh                    # Regenera los tres archivos
-bash refresh.sh --only points      # Solo el directorio
+bash refresh.sh                    # Regenera los archivos de datos
+bash refresh.sh --only points      # Directorio y recorridos asociados
+bash refresh.sh --only transit     # Recorridos a partir del directorio local
 bash refresh.sh --only cycleways   # Solo las vías ciclables
 bash refresh.sh --only streets     # Solo las calles a 30 km/h
 python3 prepare_cycleways.py /ruta/red.geojson --check
+python3 prepare_transit.py --check # Equivale a --only transit --check
 ```
+
+Al actualizar el directorio se regeneran los recorridos con los nuevos postes y andenes. Se comprueba que las dos mitades de Ci1 y Ci2 enlacen en ambos extremos antes de escribir los datos.
 
 Combina `--check` con cualquier modalidad. Para aplicar el GeoJSON local de IDEZar en EPSG:4326, omite `--check`. Una comparación correcta devuelve éxito aunque detecte diferencias. Revisa los recuentos y vuelve a comprobar después de actualizar.
 
 La copia verificada el 23 de diciembre de 2026 contiene 1.271 postes, 50 andenes, 276 estaciones Bizi y 2.156 aparcabicis. La red contiene 978 polilíneas en calzada, 884 en acera, 70 sendas y 123 tramos calmados. Son referencias para detectar anomalías, no límites del script.
 
-Si cambia una fuente, revisa las URL y los campos en `prepare.py` o la capa WFS y `TYPES` en `prepare_cycleways.py`. La paginación sigue `totalCount` y avanza según las filas recibidas. El servicio de aparcabicis puede repetir el desplazamiento cero. Se comprueba también el contenido de cada página. Si falla la descarga o validación, se conservan las copias anteriores. Cada archivo se sustituye por separado una vez preparado el conjunto.
+Si cambia una fuente, revisa las URL y los campos en `prepare.py` y `prepare_transit.py` o la capa WFS y `TYPES` en `prepare_cycleways.py`. La paginación sigue `totalCount` y avanza según las filas recibidas. El servicio de aparcabicis puede repetir el desplazamiento cero. Se comprueba también el contenido de cada página. Si falla la descarga o validación, se conservan las copias anteriores. Cada archivo se sustituye por separado una vez preparado el conjunto.
 
 ## Comprobaciones antes de la beta privada
 
@@ -78,7 +90,7 @@ En Configuración elige Sistema, Claro u Oscuro y qué servicios aparecen en los
 
 En el filtro Bus se muestran todas las paradas visibles desde el nivel de zoom 15, incluido el nivel 16 de Mi ubicación. Al alejar más el mapa se ocultan iconos muy próximos.
 
-Mantén pulsado el mapa o haz clic derecho para colocar un pin. La lista se ordena desde el pin. El botón «Ruta aquí» lo usa como destino y la cruz lo retira. Desliza desde el tirador o la cabecera de la tarjeta inferior para cambiar su altura. Arrastra hasta el borde inferior para ocultarla sin perder la selección. Desliza desde ese borde hacia arriba para recuperarla. La lista conserva su desplazamiento propio.
+Mantén pulsado el mapa o haz clic derecho para colocar un pin. La lista se ordena desde el pin. El botón «Ruta aquí» lo usa como destino y la cruz lo retira. En Android, el botón o gesto Atrás pliega la tarjeta abierta sin perder la selección ni la ruta. Con la tarjeta plegada, Atrás vuelve a navegar normalmente. Desliza desde el tirador o la cabecera de la tarjeta inferior para cambiar su altura. Arrastra hasta el borde inferior para ocultarla sin perder la selección. Desliza desde ese borde hacia arriba para recuperarla. La lista conserva su desplazamiento propio.
 
 Una ruta calculada se conserva al consultar fichas y favoritos durante la sesión. Al elegir **Ruta aquí** en un pin o **Ruta en bici** en una ficha, el trazado anterior sigue visible hasta que se dibuja el nuevo. Si el cálculo falla, puedes reintentarlo o cerrar el planificador para recuperar la ruta anterior. Pulsa el botón general de rutas para recuperar el resumen y **Finalizar ruta** o su cruz para borrarla. Recargar la página descarta el recorrido.
 
