@@ -97,11 +97,11 @@ const map = L.map("map", {
   zoomControl: false,
   attributionControl: false,
 }).setView([41.652, -0.881], 16);
-L.control.attribution({ position: "bottomleft", prefix: false }).addTo(map);
+L.control.attribution({ position: "topright", prefix: false }).addTo(map);
 L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
   maxZoom: 19,
   attribution:
-    '© <a href="https://osm.org/copyright">OpenStreetMap</a> · Ayto. Zaragoza',
+    '© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> · Ayto. Zaragoza',
 }).addTo(map);
 let ref = [41.652, -0.881],
   located = false,
@@ -129,12 +129,17 @@ const all = points.map(([t, id, name, y, x, info], i) => ({
 }));
 const markers = L.layerGroup().addTo(map),
   dot = L.marker(ref, {
+    zIndexOffset: 600,
     interactive: false,
     icon: L.divIcon({ className: "dot", iconSize: [21, 21] }),
   }).addTo(map);
-function focus(pos, z = map.getZoom()) {
+const motion = () => ({
+  animate: !matchMedia("(prefers-reduced-motion: reduce)").matches,
+  duration: 0.65,
+});
+function focus(pos, z = Math.round(map.getZoom()), initial = false) {
   let size = map.getSize();
-  map.setView(
+  map.flyTo(
     map.unproject(
       map
         .project(pos, z)
@@ -142,7 +147,7 @@ function focus(pos, z = map.getZoom()) {
       z,
     ),
     z,
-    { animate: false },
+    initial ? { animate: false } : motion(),
   );
 }
 function notify(msg) {
@@ -173,21 +178,67 @@ function star(i) {
   render();
 }
 function dist(p) {
-  let d = map.distance(ref, p.pos);
+  let d = map.distance(reference(), p.pos);
   return d < 1000 ? Math.round(d) + " m" : (d / 1000).toFixed(1) + " km";
 }
 // La referencia solo cambia al recibir una posición nueva, no al desplazar el mapa.
-let sortedFrom, nearest;
+let sortedFrom,
+  nearest,
+  pin,
+  keepNetwork = false;
+const reference = () => pin?.pos || ref;
+let hiddenTypes = new Set(JSON.parse(localStorage.zaraHidden || "[]"));
+$("settings").onclick = () => $("preferences").showModal();
+const bikeSpeed = $("bike-speed");
+const savedSpeed = localStorage.getItem("zarago.bikeSpeed");
+if (Array.from(bikeSpeed.options).some((o) => o.value === savedSpeed))
+  bikeSpeed.value = savedSpeed;
+bikeSpeed.onchange = () => {
+  localStorage.setItem("zarago.bikeSpeed", bikeSpeed.value);
+  if (track && mode === "route" && !q) planner();
+};
+const defaultProfile = $("default-profile");
+const savedProfile = localStorage.getItem("zarago.defaultProfile");
+const previousMode = localStorage.getItem("zarago.adaptRoute");
+defaultProfile.value =
+  savedProfile ??
+  (["manual", "false"].includes(previousMode) ? "shortest" : "safety");
+defaultProfile.onchange = () => {
+  localStorage.setItem("zarago.defaultProfile", defaultProfile.value);
+};
+types.slice(0, 4).forEach((label, t) => {
+  const row = document.createElement("label");
+  row.textContent = label;
+  const box = document.createElement("input");
+  box.type = "checkbox";
+  box.checked = !hiddenTypes.has(t);
+  box.onchange = () => {
+    if (box.checked) hiddenTypes.delete(t);
+    else hiddenTypes.add(t);
+    localStorage.zaraHidden = JSON.stringify([...hiddenTypes]);
+    if (hiddenTypes.has(filter)) {
+      filter = 4;
+      keepNetwork = false;
+    }
+    if (hiddenTypes.has(selected?.t)) home();
+    else panel();
+    if (t === 2 && box.checked) refresh();
+  };
+  row.append(box);
+  $("services").append(row);
+});
 function sorted() {
-  if (sortedFrom !== ref) {
-    for (const p of all) p.distance = map.distance(ref, p.pos);
+  if (sortedFrom !== reference()) {
+    for (const p of all) p.distance = map.distance(reference(), p.pos);
     nearest = [...all].sort((a, b) => a.distance - b.distance);
-    sortedFrom = ref;
+    sortedFrom = reference();
   }
   const words = norm(q).split(" ").filter(Boolean);
-  if (mode !== "fav" && filter === 4 && !words.length) return nearest;
+  if (!hiddenTypes.size && mode !== "fav" && filter === 4 && !words.length)
+    return nearest;
   return nearest.filter(
     (p) =>
+      !hiddenTypes.has(p.t) &&
       (filter === 4 || p.t === filter) &&
       (mode !== "fav" || saved(p)) &&
       words.every((word) => p.search.includes(word)),
@@ -204,22 +255,35 @@ function biziAvailability(p) {
     : "Bizi · Sin datos en directo";
   return { bikes, docks, label };
 }
+const destinationIcon = L.divIcon({
+  className: "route-end",
+  iconSize: [22, 28],
+  iconAnchor: [11, 27],
+  html: '<svg viewBox="0 0 22 28" aria-hidden="true"><path d="M11 27C9 24 1 17 1 11a10 10 0 1 1 20 0c0 6-8 13-10 16Z" fill="#dc2438" stroke="white" stroke-width="1.5"/><circle cx="11" cy="11" r="3.5" fill="white"/></svg>',
+});
 function pins() {
   markers.clearLayers();
-  if (mode === "route" && !q) {
+  if (mode === "route" && !q && (filter !== null || track)) {
     ends.forEach((v, i) => {
       if (v)
         L.marker(v.pos, {
-          icon: L.divIcon({
-            className: "pin",
-            iconSize: [36, 36],
-            html:
-              '<strong class="pin" style="--c:#2059ef">' +
-              (i ? "B" : "A") +
-              "</strong>",
-          }),
+          title: i ? "Destino" : "Origen",
+          interactive: false,
+          keyboard: false,
+          zIndexOffset: 500,
+          icon: i
+            ? destinationIcon
+            : L.divIcon({
+                className: "route-start",
+                iconSize: [14, 14],
+                iconAnchor: [7, 7],
+              }),
         }).addTo(markers);
     });
+    return;
+  }
+  if (filter === null) {
+    render();
     return;
   }
   let placed = [map.latLngToContainerPoint(ref)],
@@ -234,6 +298,7 @@ function pins() {
           ? 1
           : [2, 0, 1, 3][a.t] - [2, 0, 1, 3][b.t],
     );
+  const showAllBusStops = filter === 0 && map.getZoom() >= 15;
   for (let p of group) {
     const wide = filter === 2 && p.t === 2;
     const width = wide ? 112 : 36;
@@ -259,6 +324,7 @@ function pins() {
     )
       continue;
     if (
+      !showAllBusStops &&
       p !== selected &&
       placed.some((v) =>
         wide
@@ -310,15 +376,20 @@ function heading(label, extra = "") {
   $("title").innerHTML =
     (mode === "home" && !q
       ? ""
-      : '<button aria-label="Cerrar" onclick="home()">' +
-        icon("x") +
-        "</button>") +
+      : mode === "route" && track
+        ? '<button aria-label="Finalizar ruta" title="Finalizar ruta" onclick="finishRoute()">' +
+          icon("x") +
+          "</button>"
+        : '<button aria-label="Cerrar" onclick="home()">' +
+          icon("x") +
+          "</button>") +
     "<h2>" +
     label +
     "</h2>" +
     extra;
 }
 function panel() {
+  sheetSwipedAway = false;
   $("top").innerHTML =
     '<label class="search">' +
     icon("search") +
@@ -326,12 +397,15 @@ function panel() {
     esc(q) +
     '"></label><div class="filters">' +
     [4, 0, 1, 2, 3]
+      .filter((t) => !hiddenTypes.has(t))
       .map(
         (t) =>
           '<button style="--c:' +
           colors[t] +
           '" class="' +
           (filter === t ? "on" : "") +
+          '" aria-pressed="' +
+          (filter === t) +
           '" onclick="choose(' +
           t +
           ')">' +
@@ -342,8 +416,15 @@ function panel() {
       .join("") +
     "</div>";
   $("query").oninput = (e) => {
+    if (filter === null) {
+      filter = 4;
+      const allButton = main.querySelector(".filters button");
+      allButton.classList.add("on");
+      allButton.setAttribute("aria-pressed", "true");
+    }
+    sheetSwipedAway = false;
     q = e.target.value;
-    if (mode === "detail") {
+    if (mode === "detail" || (track && mode === "route" && q)) {
       mode = "home";
       selected = null;
     }
@@ -354,34 +435,35 @@ function panel() {
   draw();
 }
 function choose(t) {
-  if (mode === "route") {
-    if (t === 4) {
-      q = "";
-      panel();
-      return;
-    }
-    q = " ";
-  }
-  filter = t;
-  if (mode === "detail") {
+  const deselect = filter === t;
+  if (deselect) lastFilter = t;
+  keepNetwork = deselect && !$("cycle-key").hidden;
+  filter = deselect ? null : t;
+  if (mode === "detail" || (track && mode === "route" && !deselect)) {
     mode = "home";
     selected = null;
   }
-  main.className = "";
+  if (deselect) {
+    q = "";
+    if (mode === "route" && !track && !routing) {
+      restoreRoute();
+      mode = "home";
+    }
+  } else if (mode === "route") q = t === 4 ? "" : " ";
+  main.className =
+    track && mode === "route" && mobile() && !detailsOpen ? "mini" : "";
   panel();
 }
 function home(m = "home") {
+  if (m !== "route") restoreRoute();
   version++;
   routing = false;
-  if (track) map.removeLayer(track);
-  track = null;
-  report = "";
+  keepNetwork = false;
   selected = null;
   q = "";
   filter = 4;
   mode = m;
   main.className = "";
-  focus(ref, 16);
   panel();
 }
 function tramBadge() {
@@ -394,6 +476,7 @@ function meta(p) {
   return p.info ? p.info + " plazas en total" : "Aparcabicis";
 }
 function rows() {
+  if (filter === null) return;
   let scroll = $("list").scrollTop;
   let a = sorted().slice(0, 100);
   $("list").innerHTML =
@@ -420,7 +503,7 @@ function rows() {
     "<p>" +
     (a.length
       ? "Distancias en línea recta desde " +
-        (located ? "tu ubicación" : "Plaza de España") +
+        (pin ? "el pin" : located ? "tu ubicación" : "Plaza de España") +
         "."
       : mode === "fav"
         ? "Pulsa el corazón de una parada para guardarla."
@@ -434,7 +517,10 @@ cyclePane.style.zIndex = "350";
 cyclePane.style.pointerEvents = "none";
 let network;
 function showNetwork() {
-  const active = mode === "route" || filter === 2 || filter === 3;
+  const active =
+    filter === null
+      ? keepNetwork
+      : mode === "route" || filter === 2 || filter === 3;
   $("cycle-key").hidden = !active;
   if (!active) {
     if (network) network.remove();
@@ -448,7 +534,7 @@ function showNetwork() {
           renderer,
           interactive: false,
           smoothFactor: 0.6,
-          color: cycling.types[type][1],
+          color: cycling.types[cycling.category(type)][1],
           weight: 3,
           opacity: 0.78,
         }),
@@ -467,13 +553,12 @@ function cycleLabel(type, label) {
     "</span>"
   );
 }
-$("cycle-key").innerHTML = ["Calzada", "Acera", "Senda", "Pacificada"]
-  .map((label, i) => cycleLabel(Object.keys(cycling.types)[i], label))
+$("cycle-key").innerHTML = ["lane", "path", "calm"]
+  .map((type) => cycleLabel(type, cycling.types[type][0]))
   .join("");
 
 let report = "",
   bikePercent = 0,
-  summaryText = "",
   detailsOpen = false;
 function cycleReport(analysis) {
   const { rows } = analysis;
@@ -503,11 +588,7 @@ function cycleReport(analysis) {
           "%</b></div>",
       )
       .join("") +
-    (rows.some((r) => r.type === "walk")
-      ? "<p>Tramos peatonales. Comprueba la señalización y desmonta si es necesario.</p>"
-      : "") +
-    "<details><summary>Cómo se calcula</summary><p>Estimación por distancia y dirección sobre la red municipal, completada con datos de OpenStreetMap cuando no hay coincidencia. Las vías pacificadas se cuentan aparte. Puede haber diferencias en calles paralelas y cruces. El tipo de vía no garantiza que esté permitido circular en bici.</p>" +
-    '<a href="https://www.zaragoza.es/web/espacio-de-datos/servicio/catalogo/3997" target="_blank" rel="noopener">Vías ciclables · Ayuntamiento de Zaragoza</a></details></div>'
+    "</div>"
   );
 }
 function toggleReport() {
@@ -518,21 +599,38 @@ function toggleReport() {
 }
 function draw() {
   showNetwork();
+  const hideSheet =
+    sheetSwipedAway || (filter === null && !(mode === "route" && track));
+  main.toggleAttribute("data-no-sheet", hideSheet);
+  sheet.inert = hideSheet;
+  if (hideSheet) {
+    pins();
+    return;
+  }
   if (mode === "route" && !q) planner();
   else if (mode !== "detail") {
     heading(
-      mode === "fav"
-        ? "Favoritos"
-        : q
-          ? "Resultados"
-          : filter === 4
-            ? located
-              ? "Cerca de ti"
-              : "Cerca de Plaza de España"
-            : types[filter] + " cerca",
-      '<button aria-label="Actualizar" onclick="refresh()">' +
-        icon("refresh-cw") +
-        "</button>",
+      pin && mode === "home" && !q
+        ? "Cerca del pin"
+        : mode === "fav"
+          ? "Favoritos"
+          : q
+            ? "Resultados"
+            : filter === 4
+              ? located
+                ? "Cerca de ti"
+                : "Cerca de Plaza de España"
+              : types[filter] + " cerca",
+      pin && mode === "home"
+        ? '<button onclick="plan(pin)" class="pin-route">' +
+            icon("route") +
+            "Ruta aquí" +
+            '</button><button onclick="clearPin();home()" aria-label="Quitar pin">' +
+            icon("x") +
+            "</button>"
+        : '<button aria-label="Actualizar" onclick="refresh()">' +
+            icon("refresh-cw") +
+            "</button>",
     );
     rows();
   }
@@ -544,6 +642,7 @@ function openPoint(i, { recenter = true } = {}) {
     setEnd(p, { recenter });
     return;
   }
+  setSheetSwipedAway(false);
   selected = p;
   mode = "detail";
   main.className = "";
@@ -646,7 +745,8 @@ async function detail(update = false) {
         : "") +
       '<button class="primary" onclick="plan(selected)">' +
       icon("bike") +
-      "Ruta en bici</button>";
+      "Ruta en bici" +
+      "</button>";
     render();
   } else if (p.t === 2) {
     $("capacity").innerHTML = capacity(p);
@@ -688,7 +788,7 @@ async function detail(update = false) {
 let loadingBizi = false;
 async function refresh() {
   if (mode === "detail" && selected.t < 2) detail(true);
-  if (loadingBizi) return;
+  if (loadingBizi || hiddenTypes.has(2)) return;
   loadingBizi = true;
   try {
     let r = await get(
@@ -710,13 +810,66 @@ async function refresh() {
     if (selected.t === 2) detail(true);
   } else if ((filter === 2 || filter === 4) && (mode !== "route" || q)) rows();
 }
-function plan(p) {
-  ends = [{ name: located ? "Mi ubicación" : "Plaza de España", pos: ref }, p];
-  field = 1;
+let alternatives = null,
+  showingSafe = false;
+function switchRoute(safe) {
+  if (!alternatives || safe === showingSafe) return;
+  displayRoute(safe);
+  planner();
+}
+// La ruta guardada sigue en el mapa mientras se edita su sustituta.
+let previousRoute = null;
+function restoreRoute() {
+  if (!previousRoute) return;
+  ({ track, alternatives, ends, report, detailsOpen, showingSafe, bikePercent } =
+    previousRoute);
+  previousRoute = null;
   result = "";
+}
+function finishRoute() {
+  restoreRoute();
+  track?.remove();
+  track = alternatives = null;
+  report = result = "";
+  detailsOpen = false;
+  ends = [];
+  $("route").classList.remove("active");
+  home();
+}
+function plan(p) {
+  clearPin();
+  if (!p) {
+    restoreRoute();
+    if (track) return home("route");
+  }
+  if (track) {
+    previousRoute = {
+      track,
+      alternatives,
+      ends,
+      report,
+      detailsOpen,
+      showingSafe,
+      bikePercent,
+    };
+    track = alternatives = null;
+  }
+  report = result = "";
+  detailsOpen = false;
+  ends = [
+    {
+      name: located ? "Mi ubicación" : "Plaza de España",
+      pos: ref,
+      followLocation: true,
+    },
+    p,
+  ];
+  field = 1;
   home("route");
+  locateIfGranted();
 }
 function setEnd(p, { recenter = true } = {}) {
+  if (track) return;
   ends[field] = p;
   field = ends[0] ? (ends[1] ? 1 - field : 1) : 0;
   q = "";
@@ -724,70 +877,118 @@ function setEnd(p, { recenter = true } = {}) {
   result = "";
   version++;
   routing = false;
-  if (track) map.removeLayer(track);
-  track = null;
   report = "";
   main.className = "";
   if (recenter) focus(p.pos);
   panel();
 }
+function routeSummary(route) {
+  let summaryText =
+    cycling.travelMinutes(
+      route.length,
+      route.analysis.rows,
+      bikeSpeed.value,
+      route.seconds,
+    ) +
+    " min · " +
+    (route.length / 1000).toFixed(2) +
+    " km";
+  if (route.elevation) {
+    const { up, down } = route.elevation;
+    summaryText +=
+      '<small class="elevation" aria-label="Subida acumulada ' +
+      up +
+      " metros" +
+      (down === null ? "" : ", bajada acumulada " + down + " metros") +
+      '">↑ ' +
+      up +
+      " m" +
+      (down === null ? "" : " · ↓ " + down + " m") +
+      "</small>";
+  }
+  return summaryText;
+}
 function planner() {
   heading(
     report
-      ? summaryText +
+      ? routeSummary(showingSafe ? alternatives.safe : alternatives.shortest) +
           '<small class="bike-share">' +
           bikePercent +
           "% por vías ciclistas</small>"
       : "Ruta en bici",
     report
-      ? '<button class="report-toggle" aria-expanded="' +
+      ? '<div class="switch-route" role="group" aria-label="Tipo de ruta">' +
+          [false, true]
+            .map(
+              (safe) =>
+                '<button aria-pressed="' +
+                (safe === showingSafe) +
+                '" onclick="switchRoute(' +
+                safe +
+                ')" ' +
+                ((safe ? alternatives.safe : alternatives.shortest)
+                  ? ""
+                  : "disabled") +
+                ">" +
+                (safe ? "Segura" : "Más corta") +
+                "</button>",
+            )
+            .join("") +
+          "</div>" +
+          '<button class="report-toggle" aria-expanded="' +
           detailsOpen +
           '" onclick="toggleReport()">' +
+          ((showingSafe ? alternatives.safe : alternatives.shortest).analysis
+            .wrongWay
+            ? icon("triangle-alert")
+            : "") +
           (detailsOpen ? "Ocultar" : "Detalles") +
           "</button>"
       : "",
   );
   $("list").innerHTML =
-    (detailsOpen && report ? report + result : "") +
-    '<div class="route-fields"><div>' +
-    ends
-      .map(
-        (p, i) =>
-          '<button class="field ' +
-          (field === i ? "current" : "") +
-          '" onclick="field=' +
-          i +
-          ';planner()" aria-label="' +
-          (i ? "Destino" : "Origen") +
-          " · " +
-          esc(p?.name || "Elegir punto") +
-          '">' +
-          icon(i ? "map-pin" : "circle-dot") +
-          "<span>" +
-          esc(p?.name || (i ? "Elige destino" : "Elige origen")) +
-          "</span></button>",
-      )
-      .join("") +
-    '</div><button aria-label="Intercambiar" onclick="swapEnds()">' +
-    icon("arrow-down-up") +
-    "</button></div>" +
-    (report ? "" : result) +
-    (!ends[0] || !ends[1]
-      ? "<small>Toca el mapa o busca una parada.</small>"
-      : "") +
-    (!report && !routing
-      ? '<button class="primary" onclick="calculate()">Calcular ruta</button>'
-      : "");
+    (detailsOpen && report ? report : "") +
+    (track
+      ? '<button class="primary" onclick="finishRoute()">Finalizar ruta</button>'
+      : '<div class="route-fields"><div>' +
+        ends
+          .map(
+            (p, i) =>
+              '<button class="field ' +
+              (field === i ? "current" : "") +
+              '" onclick="field=' +
+              i +
+              ';planner()" aria-label="' +
+              (i ? "Destino" : "Origen") +
+              " · " +
+              esc(p?.name || "Elegir punto") +
+              '">' +
+              icon(i ? "map-pin" : "circle-dot") +
+              "<span>" +
+              esc(p?.name || (i ? "Elige destino" : "Elige origen")) +
+              "</span></button>",
+          )
+          .join("") +
+        '</div><button aria-label="Intercambiar" onclick="swapEnds()">' +
+        icon("arrow-down-up") +
+        "</button></div>" +
+        (report ? "" : result) +
+        (!ends[0] || !ends[1]
+          ? "<small>Toca el mapa o busca una parada.</small>"
+          : "") +
+        (!report && !routing
+          ? '<button class="primary" onclick="calculate()">Calcular ruta</button>'
+          : ""));
   render();
 }
 function swapEnds() {
+  if (track) return;
   ends.reverse();
+  if (ends.some((p) => p?.followLocation)) locateIfGranted();
   field = 0;
   result = report = "";
   routing = detailsOpen = false;
   version++;
-  if (track) map.removeLayer(track);
-  track = null;
   draw();
 }
 let routing = false;
@@ -806,7 +1007,9 @@ function nearbyAccess(pos) {
   return nearest;
 }
 
-async function requestRoute(positions, profile = "trekking") {
+async function requestRoute(positions, choice) {
+  // Conservamos los identificadores de las preferencias guardadas.
+  const profile = choice === "safety" ? "safety" : "fastbike";
   const coords = positions
     .map(([lat, lon]) => lon.toFixed(6) + "," + lat.toFixed(6))
     .join("%7C");
@@ -818,7 +1021,7 @@ async function requestRoute(positions, profile = "trekking") {
     "&alternativeidx=0&format=geojson";
   const response = await fetch(url, {
     cache: "no-store",
-    signal: AbortSignal.timeout(profile === "safety" ? 5000 : 16000),
+    signal: AbortSignal.timeout(16000),
   });
   const body = await response.text();
   if (response.status === 429) throw Error("busy");
@@ -838,167 +1041,184 @@ async function requestRoute(positions, profile = "trekking") {
   const coordinates = route.geometry.coordinates;
   if (coordinates.length < 2) throw Error("close");
   const length = Number(route.properties?.["track-length"]);
-  const seconds = Number(route.properties?.["total-time"]);
-  if (!Number.isFinite(length) || !Number.isFinite(seconds))
-    throw Error("invalid");
+  if (!Number.isFinite(length)) throw Error("invalid");
   if (length <= 0) throw Error("close");
   const line = coordinates.map(([lon, lat]) => [lat, lon]);
+
   const analysis = cycling.analyze(line, length, route.properties.messages);
-  return { line, length, seconds, analysis };
+  const elevation = cycling.elevation(route.properties, coordinates);
+  const seconds = Number(route.properties["total-time"]);
+  return { line, length, analysis, elevation, seconds };
+}
+
+function displayRoute(useSafe) {
+  const { shortest, safe, original } = alternatives;
+  const route = useSafe ? safe : shortest;
+  const { line, analysis } = route;
+  const layers = [
+    L.polyline(line, {
+      color: "#fff",
+      opacity: 0.94,
+      weight: 10,
+      interactive: false,
+      smoothFactor: 0,
+    }),
+  ];
+  for (const [type, [, color]] of Object.entries(cycling.types)) {
+    const paths = analysis.parts
+      .filter((p) => p.type === type)
+      .map((p) => p.points);
+    if (paths.length)
+      layers.push(
+        L.polyline(paths, {
+          color,
+          weight: 6,
+          lineCap: "butt",
+          smoothFactor: 0,
+          interactive: false,
+        }),
+      );
+  }
+  if (analysis.conflicts.length) {
+    const style = { interactive: false, smoothFactor: 0, lineCap: "butt" };
+    layers.push(
+      L.polyline(analysis.conflicts, {
+        ...style,
+        color: "#c50021",
+        weight: 10,
+      }),
+      L.polyline(analysis.conflicts, {
+        ...style,
+        color: "#fff",
+        weight: 4,
+        dashArray: "6 6",
+      }),
+    );
+  }
+  for (const [i, access] of [line[0], line[line.length - 1]].entries()) {
+    const gap = Math.round(map.distance(original[i], access));
+    if (gap > 150) throw Error("access");
+    if (gap < 10) continue;
+    layers.push(
+      L.polyline([original[i], access], {
+        color: "#1654ed",
+        weight: 3,
+        dashArray: "4 7",
+        interactive: false,
+      }),
+    );
+  }
+  const warning = analysis.wrongWay
+    ? '<div class="direction-warning" role="note"><strong>Posible sentido contrario</strong> ' +
+      (analysis.conflicts.length
+        ? "En rojo con rayas blancas en el mapa."
+        : "No se ha podido localizar el tramo exacto.") +
+      " Comprueba las señales y evita circular en sentido contrario.</div>"
+    : "";
+  const nextReport =
+    warning + cycleReport(analysis) + "<small>BRouter · OpenStreetMap</small>";
+  const nextTrack = L.featureGroup(layers).addTo(map);
+  (track ?? previousRoute?.track)?.remove();
+  previousRoute = null;
+  track = nextTrack;
+  showingSafe = useSafe;
+  report = nextReport;
+  bikePercent = analysis.percent;
+  $("route").classList.add("active");
+  $("list").scrollTop = 0;
+  showNetwork();
+
+  result = "";
+  setSheetSwipedAway(false);
+  main.className = mobile() ? (detailsOpen ? "large" : "mini") : "";
+  map.flyToBounds(track.getBounds(), {
+    ...motion(),
+    paddingTopLeft: mobile() ? [28, 198] : [490, 50],
+    paddingBottomRight: mobile()
+      ? [30, 163 + (route.elevation ? 22 : 0)]
+      : [75, 55],
+    maxZoom: 18,
+  });
 }
 
 async function calculate() {
-  if (routing) return;
+  if (routing || track) return;
   if (!ends[0] || !ends[1]) return notify("Selecciona el origen y el destino.");
-  const original = ends.map((p) => p.pos);
-  if (map.distance(...original) < 10)
-    return notify("El origen y el destino están demasiado cerca.");
+  const preferSafe = defaultProfile.value === "safety";
   const v = ++version;
   routing = true;
-  if (track) map.removeLayer(track);
-  track = null;
   report = "";
   showNetwork();
   result = "<p>Calculando…</p>";
   planner();
   try {
-    let route,
-      retried = false;
-    try {
-      route = await requestRoute(original);
-    } catch (error) {
+    if (ends.some((p) => p.followLocation)) {
+      if (located || pendingFix) {
+        try {
+          await freshPosition();
+        } catch {
+          throw Error("location");
+        }
+      } else await locateIfGranted();
       if (v !== version) return;
-      let positions = original;
+      updateRouteLocation();
+    }
+    const original = ends.map((p) => p.pos);
+    if (map.distance(...original) < 10) throw Error("close");
+    let positions = original;
+    let shortest = null,
+      safe = null;
+    const validAccess = (candidate) =>
+      [candidate.line[0], candidate.line.at(-1)].every(
+        (point, i) => map.distance(original[i], point) <= 150,
+      );
+    try {
+      shortest = await requestRoute(positions, "shortest");
+    } catch (error) {
+      if (v !== version || error.message === "busy") throw error;
       if (error.message === "access") {
-        positions = original.map(nearbyAccess);
-        if (positions.every((p, i) => p === original[i])) throw error;
-        if (map.distance(...positions) < 10) throw error;
-        result = "<p>Buscando accesos cercanos…</p>";
-      } else if (
+        const nearby = original.map(nearbyAccess);
+        if (
+          nearby.some((p, i) => p !== original[i]) &&
+          map.distance(...nearby) >= 10
+        )
+          positions = nearby;
+      }
+      if (
+        positions !== original ||
         error.name === "TimeoutError" ||
         error.message === "server" ||
         (error instanceof TypeError && navigator.onLine)
       ) {
-        result = "<p>El servicio tarda en responder. Reintentando una vez…</p>";
-        await new Promise((resolve) => setTimeout(resolve, 1200));
-      } else throw error;
-      if (v !== version) return;
-      planner();
-      retried = true;
-      route = await requestRoute(positions);
-    }
-    if (v !== version) return;
-    let comparison = "";
-    // Usar el presupuesto del segundo intento solo si no fue necesario reintentar.
-    if (!retried && cycling.shouldCompare(route)) {
-      result = "<p>Comparando una alternativa con más carril bici…</p>";
-      planner();
-      let option;
-      try {
-        const via = cycling.parallelPoint(route);
-        const positions = via ? [original[0], via, original[1]] : original;
-        option = await requestRoute(positions, "safety");
-      } catch {
-        // La ruta inicial sigue siendo válida aunque el servicio no responda.
-      }
-      if (v !== version) return;
-      if (option && cycling.preferAlternative(route, option)) {
-        const gaps = (candidate) =>
-          [candidate.line[0], candidate.line.at(-1)].map((point, i) =>
-            map.distance(original[i], point),
-          );
-        const firstGaps = gaps(route);
-        if (
-          gaps(option).every(
-            (gap, i) => gap <= Math.min(150, firstGaps[i] + 20),
-          )
-        ) {
-          const saved =
-            cycling.meters(route, "road") - cycling.meters(option, "road");
-          const extra = Math.round(option.length - route.length);
-          const time = Math.round(option.seconds - route.seconds);
-          const signed = (n) => (n > 0 ? "+" : "") + n;
-          comparison =
-            "<p>Frente a la ruta inicial, " +
-            saved +
-            " m menos en otras calzadas. Diferencia de recorrido " +
-            signed(extra) +
-            " m · " +
-            signed(time) +
-            " s.</p>";
-          route = option;
+        try {
+          shortest = await requestRoute(positions, "shortest");
+        } catch (retryError) {
+          if (retryError.message === "busy") throw retryError;
         }
       }
     }
-    const { line, analysis } = route;
-    const layers = [
-      L.polyline(line, {
-        color: "#fff",
-        opacity: 0.94,
-        weight: 10,
-        interactive: false,
-        smoothFactor: 0,
-      }),
-    ];
-    for (const [type, [, color]] of Object.entries(cycling.types)) {
-      const paths = analysis.parts
-        .filter((p) => p.type === type)
-        .map((p) => p.points);
-      if (paths.length)
-        layers.push(
-          L.polyline(paths, {
-            color,
-            weight: 6,
-            lineCap: "butt",
-            smoothFactor: 0,
-            interactive: false,
-          }),
-        );
+    if (v !== version) return;
+    if (shortest && !validAccess(shortest)) shortest = null;
+    result = "<p>Calculando la ruta segura…</p>";
+    planner();
+    try {
+      safe = await requestRoute(positions, "safety");
+      if (!validAccess(safe)) {
+        safe = null;
+        throw Error("access");
+      }
+    } catch (error) {
+      if (!shortest) throw error;
     }
-    const notes = [];
-    for (const [i, access] of [line[0], line[line.length - 1]].entries()) {
-      const gap = Math.round(map.distance(original[i], access));
-      if (gap > 150) throw Error("access");
-      if (gap < 10) continue;
-      notes.push((i ? "Destino" : "Origen") + " a " + gap + " m de la ruta");
-      layers.push(
-        L.polyline([original[i], access], {
-          color: "#1654ed",
-          weight: 3,
-          dashArray: "4 7",
-          interactive: false,
-        }),
-      );
-    }
-    track = L.featureGroup(layers).addTo(map);
-    bikePercent = analysis.percent;
-    report =
-      cycleReport(analysis) +
-      comparison +
-      "<small>BRouter · OpenStreetMap</small>";
-    $("list").scrollTop = 0;
-    showNetwork();
+    if (v !== version) return;
+    alternatives = { shortest, safe, original };
     detailsOpen = false;
-    summaryText =
-      Math.ceil(route.seconds / 60) +
-      " min · " +
-      (route.length / 1000).toFixed(2) +
-      " km";
-    result = notes.length
-      ? "<p>" +
-        notes.join(". ") +
-        ". Las líneas discontinuas indican distancia en línea recta, sin recorrido verificado. El cálculo solo incluye el tramo en bici.</p>"
-      : "";
-    main.className = mobile() ? "mini" : "";
-    map.fitBounds(track.getBounds(), {
-      paddingTopLeft: mobile() ? [28, 188] : [490, 50],
-      paddingBottomRight: mobile() ? [30, 115] : [75, 55],
-      maxZoom: 18,
-    });
-    if (notes.length) notify(notes.join(" · "));
+    displayRoute(!shortest || (preferSafe && !!safe));
   } catch (error) {
     if (v !== version) return;
     const messages = {
+      location:
+        "No se pudo actualizar tu ubicación. Reintenta o elige un punto en el mapa.",
       close: "Los puntos coinciden en la red ciclista. Sepáralos un poco más.",
       access:
         "No se encontró un acceso cercano. Marca una calle o camino junto al origen o destino.",
@@ -1021,7 +1241,8 @@ async function calculate() {
   }
 }
 map.on("moveend", pins).on("click", (e) => {
-  if (mode === "route")
+  if (performance.now() < ignoreTapUntil) return;
+  if (mode === "route" && !track && !routing)
     setEnd({
       pos: [e.latlng.lat, e.latlng.lng],
       name: "Punto del mapa " + (field ? "B" : "A"),
@@ -1030,8 +1251,83 @@ map.on("moveend", pins).on("click", (e) => {
 });
 $("fav").onclick = () => home(mode === "fav" ? "home" : "fav");
 $("route").onclick = () => plan();
-let locationRequest = 0;
-function locate(automatic = false) {
+let ignoreTapUntil = 0;
+function clearPin() {
+  pin?.marker.remove();
+  pin = null;
+}
+function dropPin(latlng) {
+  clearPin();
+  const pos = [latlng.lat, latlng.lng];
+  const marker = L.marker(pos, {
+    interactive: false,
+    icon: destinationIcon,
+  }).addTo(map);
+  pin = { pos, marker, name: "Pin del mapa" };
+  ignoreTapUntil = performance.now() + 700;
+  home();
+  $("list").scrollTop = 0;
+}
+map.on("contextmenu", (e) => dropPin(e.latlng));
+let hold;
+const surface = $("map");
+surface.addEventListener("pointerdown", (e) => {
+  clearTimeout(hold);
+  if (
+    e.pointerType === "mouse" ||
+    !e.isPrimary ||
+    e.target.closest(".leaflet-control,.leaflet-marker-icon")
+  )
+    return;
+  const point = map.mouseEventToLatLng(e);
+  hold = setTimeout(() => dropPin(point), 550);
+});
+for (const event of ["pointerup", "pointercancel", "pointerleave"])
+  surface.addEventListener(event, () => clearTimeout(hold));
+map.on("movestart", () => clearTimeout(hold));
+let locationRequest = 0,
+  lastFix = 0;
+function updateDot() {
+  dot.getElement()?.classList.toggle("stale", Date.now() - lastFix > 120000);
+}
+updateDot();
+// Compartir únicamente la lectura en curso. Cada uso posterior pide una posición nueva.
+let pendingFix;
+function freshPosition() {
+  if (!pendingFix) {
+    pendingFix = new Promise((resolve, reject) => {
+      navigator.geolocation.getCurrentPosition(resolve, reject, {
+        timeout: 10000,
+        maximumAge: 0,
+        enableHighAccuracy: true,
+      });
+    })
+      .then(({ coords, timestamp }) => {
+        if (document.hidden) throw Error("hidden");
+        ref = [coords.latitude, coords.longitude];
+        located = true;
+        lastFix = timestamp || Date.now();
+        localStorage.zaraLocation = "on";
+        updateDot();
+        dot.setLatLng(ref);
+      })
+      .finally(() => {
+        pendingFix = null;
+      });
+  }
+  return pendingFix;
+}
+function updateRouteLocation() {
+  if (!located || track || mode !== "route") return;
+  for (const end of ends) {
+    if (end?.followLocation) {
+      end.name = "Mi ubicación";
+      end.pos = ref;
+    }
+  }
+  pins();
+}
+async function locate(automatic = false) {
   const request = ++locationRequest;
   if (!navigator.geolocation) {
     if (!automatic)
@@ -1040,71 +1336,192 @@ function locate(automatic = false) {
   }
   const initialCenter = map.getCenter();
   const initialZoom = map.getZoom();
-  if (!automatic) notify("Buscando tu ubicación…");
-  navigator.geolocation.getCurrentPosition(
-    ({ coords: c }) => {
-      if (request !== locationRequest) return;
-      ref = [c.latitude, c.longitude];
-      located = true;
-      dot.setLatLng(ref);
-      if (automatic) {
-        // Una respuesta tardía no debe interrumpir una búsqueda o una ruta.
-        if (
-          mode === "home" &&
-          !q &&
-          map.getCenter().equals(initialCenter) &&
-          map.getZoom() === initialZoom
-        )
-          focus(ref, 16);
-        if (mode === "home" || mode === "fav") draw();
-        return;
+  const first = !located;
+  const initialMode = mode,
+    initialField = field,
+    initialVersion = version;
+  try {
+    await freshPosition();
+    if (request !== locationRequest) return;
+    if (automatic) {
+      if (
+        mode === "route" &&
+        !track &&
+        !routing &&
+        ends.some((p) => p?.followLocation)
+      ) {
+        updateRouteLocation();
+        if (!q) planner();
       }
-      notify("Ubicación actualizada");
-      if (mode === "route") setEnd({ name: "Mi ubicación", pos: ref });
-      else {
-        mode = "home";
-        selected = null;
+      // Una respuesta tardía no debe interrumpir una búsqueda o una ruta.
+      if (
+        first &&
+        !pin &&
+        !track &&
+        mode === "home" &&
+        !q &&
+        map.getCenter().equals(initialCenter) &&
+        map.getZoom() === initialZoom
+      )
         focus(ref, 16);
-        panel();
+      if (!pin && (mode === "home" || mode === "fav")) draw();
+      if (!pin && mode === "detail") {
+        detailHeading(selected);
+        render();
       }
-    },
-    (error) => {
-      if (automatic || request !== locationRequest) return;
-      notify(
-        error.code === 1
-          ? "No hay acceso a tu ubicación. Activa el permiso de ubicación."
-          : "No se pudo obtener tu ubicación. Vuelve a intentarlo.",
-      );
-    },
-    { timeout: 10000, maximumAge: 0 },
-  );
+      return;
+    }
+    if (
+      mode !== initialMode ||
+      version !== initialVersion ||
+      field !== initialField
+    )
+      return;
+    clearPin();
+    if (track) {
+      focus(ref, 16);
+      if (mode === "home") draw();
+    } else if (mode === "route")
+      setEnd({ name: "Mi ubicación", pos: ref, followLocation: true });
+    else {
+      mode = "home";
+      selected = null;
+      focus(ref, 16);
+      panel();
+    }
+  } catch (error) {
+    if (error.code === 1) localStorage.removeItem("zaraLocation");
+    if (automatic || request !== locationRequest) return;
+    notify(
+      error.code === 1
+        ? "No hay acceso a tu ubicación. Activa el permiso de ubicación."
+        : "No se pudo obtener tu ubicación. Vuelve a intentarlo.",
+    );
+  }
 }
 $("gps").onclick = () => locate();
 
 async function locateIfGranted() {
+  updateDot();
+  if (document.hidden) return;
+  const request = locationRequest;
   let permission;
   try {
     permission = await navigator.permissions?.query({ name: "geolocation" });
-  } catch {
-    // Algunos navegadores solo permiten consultar la ubicación manualmente.
-    return;
-  }
-  if (permission?.state === "granted" && !locationRequest) locate(true);
+  } catch {}
+  if (
+    request === locationRequest &&
+    !pendingFix &&
+    (permission?.state === "granted" ||
+      (!permission && localStorage.zaraLocation === "on"))
+  )
+    return locate(true);
 }
-let start;
-$("handle").onpointerdown = (e) => {
-  start = e.clientY;
-  e.target.setPointerCapture(e.pointerId);
-};
-$("handle").onpointerup = (e) => {
-  let d = e.clientY - start;
-  main.className =
-    d > 25 ? "mini" : d < -25 ? "large" : main.className ? "" : "large";
-};
-$("handle").onclick = (e) => {
-  if (!e.detail) main.className = main.className ? "" : "large";
-};
-focus(ref);
+document.addEventListener("visibilitychange", locateIfGranted);
+setInterval(locateIfGranted, 45000);
+const sheet = main.querySelector("section");
+let gesture,
+  sheetSwipedAway = false,
+  lastFilter = 4;
+function setSheetSwipedAway(hidden) {
+  sheetSwipedAway = hidden;
+  main.toggleAttribute("data-no-sheet", hidden);
+  sheet.inert = hidden;
+}
+matchMedia("(max-width: 760px)").addEventListener("change", () => {
+  if (!mobile() && sheetSwipedAway) setSheetSwipedAway(false);
+});
+const edge = $("sheet-edge");
+function startDrag(e) {
+  if (
+    !mobile() ||
+    !e.isPrimary ||
+    e.button !== 0 ||
+    !e.target.closest("#title,#handle,#sheet-edge")
+  )
+    return;
+  gesture = {
+    id: e.pointerId,
+    y: e.clientY,
+    height: sheet.getBoundingClientRect().height,
+    fromEdge: e.target === edge,
+    wasSwipedAway: sheetSwipedAway,
+  };
+}
+function moveDrag(e) {
+  if (gesture?.id !== e.pointerId) return;
+  const dy = e.clientY - gesture.y;
+  if (!gesture.dragged) {
+    if (Math.abs(dy) < 7 || (gesture.fromEdge && dy > 0)) return;
+    gesture.dragged = true;
+    main.setPointerCapture(e.pointerId);
+    sheet.style.transition = "none";
+    if (gesture.fromEdge) {
+      if (gesture.wasSwipedAway) setSheetSwipedAway(false);
+      else choose(hiddenTypes.has(lastFilter) ? 4 : lastFilter);
+    }
+    main.setAttribute("data-dragging", "");
+  }
+  const height = Math.min(
+    main.clientHeight - 145,
+    Math.max(0, gesture.height - dy),
+  );
+  sheet.style.height = height + "px";
+}
+function endDrag(e) {
+  if (gesture?.id !== e.pointerId) return;
+  const { dragged, fromEdge, wasSwipedAway, y, height } = gesture;
+  gesture = null;
+  if (!dragged) return;
+  ignoreTapUntil = performance.now() + 350;
+  const dy = e.clientY - y;
+  const visible = height - dy;
+  if (e.type === "pointercancel" || Math.abs(dy) < 24) {
+    if (fromEdge) {
+      if (wasSwipedAway) setSheetSwipedAway(true);
+      else choose(filter);
+    }
+  } else if (visible < 40 && dy > 0 && !routing) {
+    setSheetSwipedAway(true);
+  } else if (fromEdge) {
+    main.className =
+      visible > main.clientHeight * 0.55
+        ? "large"
+        : visible < 100
+          ? "mini"
+          : "";
+  } else if (dy < 0) {
+    main.className =
+      main.className === "mini" && visible < main.clientHeight * 0.5
+        ? ""
+        : "large";
+  } else {
+    main.className =
+      main.className === "large" && visible > main.clientHeight * 0.3
+        ? ""
+        : "mini";
+  }
+  sheet.getBoundingClientRect();
+  main.removeAttribute("data-dragging");
+  sheet.style.transition = "";
+  sheet.style.height = "";
+}
+main.addEventListener("pointerdown", startDrag);
+main.addEventListener("pointermove", moveDrag);
+main.addEventListener("pointerup", endDrag);
+main.addEventListener("pointercancel", endDrag);
+document.addEventListener(
+  "click",
+  (e) => {
+    if (e.detail && performance.now() < ignoreTapUntil) {
+      e.preventDefault();
+      e.stopImmediatePropagation();
+    }
+  },
+  true,
+);
+$("handle").onclick = () => (main.className = main.className ? "" : "large");
+focus(ref, 16, true);
 panel();
 locateIfGranted();
 refresh();

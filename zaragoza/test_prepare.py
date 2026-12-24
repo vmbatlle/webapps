@@ -63,3 +63,12 @@ class PrepareTests(unittest.TestCase):
             self.assertEqual(target.read_bytes(), b"original")
             refresh("points", fetch=source, dist=dist)
             self.assertTrue(target.read_bytes().startswith(b"const points = "))
+
+    def test_only_official_limit_30(self):
+        from prepare_cycleways import build_streets
+
+        geometry = {"type": "MultiLineString", "coordinates": [[[-0.9, 41.6], [-0.8, 41.6]]]}
+        features = [{"properties": {"limite_vel": speed}, "geometry": geometry}
+                    for speed in [30, 50, 0, None]]
+        self.assertEqual(build_streets({"totalFeatures": 4, "features": features}),
+                         [[[41.6, -0.9], [41.6, -0.8]]])

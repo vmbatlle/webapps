@@ -21,21 +21,40 @@ def build_cycleways(data):
             continue
         if name not in TYPES:
             raise ValueError(f"Tipo de vía desconocido {name!r}")
-        geometry = feature["geometry"]
-        if geometry["type"] != "MultiLineString":
-            raise ValueError(geometry["type"])
-        for segment in geometry["coordinates"]:
-            points = []
-            for lon, lat in segment:
-                if not (41 < lat < 42 and -2 < lon < 0):
-                    raise ValueError("Coordenadas inesperadas")
-                point = [round(lat, 6), round(lon, 6)]
-                if not points or point != points[-1]:
-                    points.append(point)
-            if len(points) > 1:
-                lines[TYPES[name]].append(points)
+        lines[TYPES[name]].extend(segments(feature))
     if not all(lines.values()):
         raise ValueError("Faltan categorías")
+    return lines
+
+
+def segments(feature):
+    geometry = feature["geometry"]
+    if geometry["type"] != "MultiLineString":
+        raise ValueError(geometry["type"])
+    for segment in geometry["coordinates"]:
+        points = []
+        for lon, lat in segment:
+            if not (41 < lat < 42 and -2 < lon < 0):
+                raise ValueError("Coordenadas inesperadas")
+            point = [round(lat, 6), round(lon, 6)]
+            if not points or point != points[-1]:
+                points.append(point)
+        if len(points) > 1:
+            yield points
+
+
+STREETS_URL = URL.replace("MU2_carriles_bici", "MU1_jerarquia_viaria")
+
+
+def build_streets(data):
+    if len(data["features"]) != int(data["totalFeatures"]):
+        raise ValueError("Jerarquía viaria incompleta")
+    lines = []
+    for feature in data["features"]:
+        if feature["properties"]["limite_vel"] == 30:
+            lines.extend(segments(feature))
+    if not lines:
+        raise ValueError("Faltan vías a 30 km/h")
     return lines
 
 

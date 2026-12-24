@@ -51,3 +51,6 @@
 
 /cycling.js
   Cache-Control: private, no-cache
+
+/streets.js
+  Cache-Control: private, no-cache

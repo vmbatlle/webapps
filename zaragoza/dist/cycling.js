@@ -1,16 +1,14 @@
 // Coordenadas métricas locales para comparar segmentos dentro de Zaragoza.
 const cycling = (() => {
   const types = {
-    lane: ["Carril bici en calzada", "#008765"],
-    side: ["Carril bici en acera", "#1861e8"],
+    lane: ["Carril bici", "#008765"],
     path: ["Senda ciclable", "#903acb"],
-    calm: ["Vía pacificada", "#df7200"],
-    bike: ["Vía ciclista OSM", "#008ba8"],
-    living: ["Prioridad peatonal", "#ad4873"],
-    walk: ["Tramo peatonal", "#cc3946"],
-    road: ["Otra calzada", "#596477"],
-    other: ["Sin identificar", "#8895a7"],
+    calm: ["Pacificada", "#df7200"],
+    walk: ["Peatonal", "#cc3946"],
+    other: ["Otras o desconocidas", "#596477"],
   };
+  // Conservar los tipos de la fuente y agruparlos antes de sumar distancias.
+  const category = (type) => (type === "side" ? "lane" : type);
   const cell = 64,
     tolerance = 8;
   const project = ([lat, lon]) => [
@@ -19,7 +17,10 @@ const cycling = (() => {
   ];
   const grid = new Map();
   function index() {
-    for (const [type, lines] of Object.entries(cycleways)) {
+    for (const [type, lines] of Object.entries({
+      ...cycleways,
+      street: typeof streets30 === "undefined" ? [] : streets30,
+    })) {
       for (const line of lines) {
         let [x, y] = project(line[0]);
         for (let i = 1; i < line.length; i++) {
@@ -65,7 +66,8 @@ const cycling = (() => {
       const along = dx * s.ux + dy * s.uy;
       if (along < -1 || along > s.len + 1) continue;
       const distance = Math.abs(dx * s.uy - dy * s.ux);
-      const score = distance + 8 * (1 - alignment);
+      const score =
+        distance + 8 * (1 - alignment) + (s.type === "street" ? 12 : 0);
       if (distance <= tolerance && score < best) {
         type = s.type;
         best = score;
@@ -74,9 +76,68 @@ const cycling = (() => {
     return type;
   }
 
+  // BRouter expresa el sentido recorrido respecto al trazado de la vía OSM.
+  function againstTraffic(messages) {
+    const column = Array.isArray(messages?.[0])
+      ? messages[0].indexOf("WayTags")
+      : -1;
+    if (column < 0) return false;
+    return messages.slice(1).some((row) => {
+      const tags = new Map(
+        String(row?.[column] ?? "")
+          .split(/\s+/)
+          .map((pair) => pair.split("=")),
+      );
+      const reverse = tags.get("reversedirection") === "yes";
+      const yes = ["yes", "true", "1"];
+      const no = ["no", "false", "0"];
+      const permission = tags.get(
+        reverse ? "bicycle:backward" : "bicycle:forward",
+      );
+      if (permission === "no") return true;
+      if (permission === "yes" || permission === "designated") return false;
+      const bicycle = tags.get("oneway:bicycle");
+      if (no.includes(bicycle)) return false;
+      if (yes.includes(bicycle)) return reverse;
+      if (bicycle === "-1") return !reverse;
+      const oneway =
+        tags.get("oneway") ??
+        (tags.get("junction") === "roundabout" ? "yes" : "no");
+      const wrong = reverse ? yes.includes(oneway) : oneway === "-1";
+      if (!wrong) return false;
+      // Un carril de contraflujo puede permitir el sentido contrario a los coches.
+      for (const key of [
+        "cycleway",
+        "cycleway:left",
+        "cycleway:right",
+        "cycleway:both",
+      ]) {
+        const lane = tags.get(key);
+        if (
+          [
+            "opposite",
+            "opposite_lane",
+            "opposite_track",
+            "opposite_share_busway",
+          ].includes(lane)
+        )
+          return false;
+        const direction = tags.get(key + ":oneway");
+        if (
+          lane &&
+          lane !== "no" &&
+          (no.includes(direction) ||
+            (reverse ? direction === "-1" : yes.includes(direction)))
+        )
+          return false;
+      }
+      return true;
+    });
+  }
+
   // Cada mensaje de BRouter termina en un vértice de la geometría (microgrados).
   // Mantener el orden de los vértices incluso si el itinerario vuelve sobre sí.
-  function wayTypes(line, messages) {
+  function wayTypes(line, messages, conflicts) {
     const types = [];
     if (!Array.isArray(messages) || !Array.isArray(messages[0])) return types;
     const [lon, lat, tags] = ["Longitude", "Latitude", "WayTags"].map((k) =>
@@ -99,34 +160,28 @@ const cycling = (() => {
         !Number.isFinite(Number(row[lon]))
       )
         break;
+      if (againstTraffic([messages[0], row])) {
+        conflicts.push(line.slice(start - 1, end + 1));
+      }
       const way = String(row[tags]).match(/(?:^|\s)highway=(\w+)/)?.[1];
       let type = "other";
-      if (
-        way === "cycleway" ||
-        (way === "path" && /\bbicycle=designated\b/.test(row[tags]))
-      )
-        type = "bike";
-      else if (way === "living_street") type = "living";
+      if (way === "cycleway") type = "lane";
+      else if (way === "path" && /\bbicycle=designated\b/.test(row[tags]))
+        type = "path";
       else if (["footway", "pedestrian", "steps"].includes(way)) type = "walk";
       else if (
-        [
-          "residential",
-          "service",
-          "primary",
-          "secondary",
-          "tertiary",
-          "unclassified",
-          "trunk",
-        ].includes(way)
+        way === "living_street" ||
+        /(?:^|\s)maxspeed=30(?:\s|$)/.test(row[tags])
       )
-        type = "road";
+        type = "calm";
       for (; start <= end; start++) types[start] = type;
     }
     return types;
   }
 
   function analyze(line, meters, messages) {
-    const osm = wayTypes(line, messages);
+    const conflicts = [];
+    const osm = wayTypes(line, messages, conflicts);
     if (!grid.size) index();
     const parts = [];
     const totals = Object.fromEntries(
@@ -147,7 +202,14 @@ const cycling = (() => {
       for (let j = 0; j < n; j++) {
         const f = (j + 0.5) / n;
         const local = nearest(x + dx * f, y + dy * f, dx / len, dy / len);
-        const type = local === "other" ? osm[i] || "other" : local;
+        const type =
+          local === "street"
+            ? !osm[i] || osm[i] === "other"
+              ? "calm"
+              : osm[i]
+            : local === "other"
+              ? osm[i] || "other"
+              : category(local);
         totals[type] += len / n;
         if (parts.at(-1)?.type !== type) {
           const start = [
@@ -183,114 +245,60 @@ const cycling = (() => {
     }));
     const relevant = rows.filter((r) => totals[r.type] > 0);
     const percent = relevant.reduce(
-      (n, r) =>
-        n + (["lane", "side", "path", "bike"].includes(r.type) ? r.percent : 0),
+      (n, r) => n + (["lane", "path"].includes(r.type) ? r.percent : 0),
       0,
     );
-    return { parts, rows: relevant, percent };
+    return {
+      parts,
+      rows: relevant,
+      percent,
+      conflicts,
+      wrongWay: conflicts.length > 0 || againstTraffic(messages),
+    };
   }
-  function meters(route, type) {
-    return route.analysis.rows.find((row) => row.type === type)?.distance ?? 0;
-  }
-
-  // Buscar una vía paralela en el tramo de calzada más largo entre vías
-  // ciclistas. La sugerencia solo guía a BRouter, nunca altera la geometría.
-  function parallelPoint(route) {
-    const parts = route.analysis.parts;
-    const isBike = (part) =>
-      ["lane", "side", "path", "bike"].includes(part?.type);
-    let best = null,
-      longest = 80;
-    for (let i = 1; i < parts.length - 1; i++) {
-      if (
-        parts[i].type !== "road" ||
-        !isBike(parts[i - 1]) ||
-        !isBike(parts[i + 1])
-      )
-        continue;
-      const points = parts[i].points.map(project);
-      let length = 0;
-      const sections = [];
-      for (let j = 1; j < points.length; j++) {
-        const [x, y] = points[j - 1],
-          [u, v] = points[j];
-        const size = Math.hypot(u - x, v - y);
-        if (!size) continue;
-        sections.push({
-          x,
-          y,
-          ux: (u - x) / size,
-          uy: (v - y) / size,
-          start: length,
-          size,
-        });
-        length += size;
-      }
-      if (length <= longest) continue;
-      let score = Infinity,
-        candidate = null;
-      for (const section of sections) {
-        const { x, y, ux, uy, start, size } = section;
-        const offset = Math.max(0, Math.min(size, length / 2 - start));
-        const deviation = Math.abs(start + offset - length / 2);
-        if (deviation > length * 0.25) continue;
-        const cx = x + offset * ux,
-          cy = y + offset * uy;
-        const a = Math.floor(cx / cell),
-          b = Math.floor(cy / cell);
-        for (let m = a - 1; m <= a + 1; m++) {
-          for (let n = b - 1; n <= b + 1; n++) {
-            for (const s of grid.get(m + ":" + n) || []) {
-              if (s.type === "calm") continue;
-              const alignment = Math.abs(s.ux * ux + s.uy * uy);
-              if (alignment < 0.8) continue;
-              const along = (cx - s.x) * s.ux + (cy - s.y) * s.uy;
-              if (along < -4 || along > s.len + 4) continue;
-              const t = Math.max(0, Math.min(s.len, along));
-              const px = s.x + s.ux * t,
-                py = s.y + s.uy * t;
-              const gap = Math.hypot(px - cx, py - cy);
-              if (gap < tolerance || gap > 50) continue;
-              const cost = gap + deviation + 20 * (1 - alignment);
-              if (cost < score) {
-                candidate = [41.65 + py / 111100, -0.88 + px / 83100];
-                score = cost;
-              }
-            }
-          }
-        }
-      }
-      if (candidate) {
-        best = candidate;
-        longest = length;
-      }
-    }
-    return best;
-  }
-
-  function shouldCompare(route) {
-    return meters(route, "road") >= 100 && route.analysis.percent < 95;
-  }
-
-  function preferAlternative(base, option) {
-    const saved = meters(base, "road") - meters(option, "road");
+  function elevation(properties, coordinates) {
+    const raw = properties["filtered ascend"] ?? properties["filtered-ascend"];
     if (
-      option.length > base.length * 1.1 ||
-      option.seconds > base.seconds + 180
+      raw == null ||
+      !String(raw).trim() ||
+      !Number.isFinite(+raw) ||
+      +raw < 0
     )
-      return false;
-    if (option.analysis.percent < base.analysis.percent + 3 || saved < 50)
-      return false;
-    if (meters(option, "walk") > meters(base, "walk") + 60) return false;
-    return meters(option, "other") <= meters(base, "other") + 30;
+      return null;
+    const start = coordinates[0]?.[2],
+      end = coordinates.at(-1)?.[2];
+    const net =
+      Number.isFinite(start) && Number.isFinite(end)
+        ? end - start
+        : properties["plain-ascend"];
+    const up = Math.round(+raw);
+    const down =
+      net != null && String(net).trim() && Number.isFinite(+net)
+        ? Math.max(0, Math.round(+raw - net))
+        : null;
+    return { up, down };
+  }
+
+  function travelMinutes(length, rows, speed, seconds) {
+    if (speed === "brouter") {
+      if (Number.isFinite(seconds) && seconds > 0)
+        return Math.max(1, Math.round(seconds / 60));
+      speed = 15;
+    }
+    const walk = Math.min(
+      length,
+      rows.find((row) => row.type === "walk")?.distance ?? 0,
+    );
+    const hours = (length - walk) / (1000 * speed) + walk / 5000;
+    return Math.max(1, Math.round(hours * 60));
   }
 
   return {
+    travelMinutes,
+    elevation,
+    category,
     types,
     analyze,
-    meters,
-    parallelPoint,
-    shouldCompare,
-    preferAlternative,
+    againstTraffic,
   };
 })();

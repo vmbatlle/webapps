@@ -78,24 +78,97 @@
         >Zara<span>Go</span>
       </div>
       <div class="city"><i data-lucide="map-pin"></i>Zaragoza</div>
-      <label class="theme-picker" title="Tema de la aplicación">
-        <i data-lucide="sun-moon"></i>
-        <i data-lucide="sun"></i>
-        <i data-lucide="moon"></i>
-        <select id="theme" aria-label="Tema de la aplicación">
-          <option value="system">Sistema</option>
-          <option value="light">Claro</option>
-          <option value="dark">Oscuro</option>
-        </select>
-      </label>
+      <button id="settings" aria-label="Configuración">
+        <i data-lucide="settings"></i>
+      </button>
+      <dialog id="preferences" aria-labelledby="prefs-title">
+        <form method="dialog">
+          <button aria-label="Cerrar configuración">
+            <i data-lucide="x"></i>
+          </button>
+        </form>
+        <h2 id="prefs-title">Configuración</h2>
+        <label
+          >Tema
+          <select id="theme" aria-label="Tema de la aplicación">
+            <option value="system">Sistema</option>
+            <option value="light">Claro</option>
+            <option value="dark">Oscuro</option>
+          </select></label
+        >
+        <fieldset id="services">
+          <legend>Mostrar en el mapa y las búsquedas</legend>
+        </fieldset>
+        <fieldset>
+          <legend>Ruta en bici</legend>
+          <label
+            >Ruta por defecto
+            <select id="default-profile">
+              <option value="shortest">Más corta</option>
+              <option value="safety">Segura</option>
+            </select>
+          </label>
+          <label
+            >Velocidad media en bici
+            <select id="bike-speed">
+              <option value="brouter" selected>Estimación de BRouter</option>
+              <option value="10">10 km/h</option>
+              <option value="12">12 km/h</option>
+              <option value="15">15 km/h</option>
+              <option value="18">18 km/h</option>
+              <option value="20">20 km/h</option>
+              <option value="25">25 km/h</option>
+            </select>
+          </label>
+        </fieldset>
+        <details>
+          <summary>Aviso legal y privacidad</summary>
+          <p>
+            ZaraGo es una aplicación independiente en beta privada. Los tiempos,
+            la disponibilidad y los itinerarios son orientativos. Respeta la
+            señalización de cada vía.
+          </p>
+          <p>
+            Cloudflare gestiona el acceso y recibe datos técnicos como la IP y
+            el identificador de acceso. El navegador conserva la sesión, tus
+            favoritos, preferencias y si ya activaste la ubicación. Puedes
+            borrarlos en los ajustes del sitio.
+          </p>
+          <p>
+            Con tu permiso se consulta la ubicación mientras la aplicación está
+            visible. Puedes revocarlo en el dispositivo. ZaraGo no guarda tus
+            coordenadas. OpenStreetMap recibe las zonas visibles y BRouter
+            recibe los puntos al calcular una ruta.
+          </p>
+          <p>
+            El navegador consulta directamente al Ayuntamiento y a Bizi. Avanza
+            solo se abre al pulsar su enlace. Los proveedores reciben tu
+            dirección IP al conectar.
+          </p>
+          <p>Fuentes y condiciones de uso</p>
+          <a href="https://www.zaragoza.es/sede/portal/aviso-legal#condiciones"
+            >Ayuntamiento de Zaragoza</a
+          >
+          <a href="https://www.openstreetmap.org/copyright"
+            >© OpenStreetMap y colaboradores</a
+          >
+          <a href="https://www.cloudflare.com/es-es/privacypolicy/"
+            >Cloudflare</a
+          >
+          <a href="https://www.aepd.es/"
+            >Agencia Española de Protección de Datos</a
+          >
+        </details>
+      </dialog>
       <button id="fav" aria-label="Favoritos">
         <i data-lucide="heart"></i>Favoritos</button
-      ><button id="route" class="primary">
+      ><button id="route" aria-label="Ruta en bici" class="primary">
         <i data-lucide="route"></i>Ruta en bici
       </button>
     </header>
     <main>
       <div id="top"></div>
+      <div id="sheet-edge" aria-hidden="true"></div>
       <section>
         <button id="handle" aria-label="Cambiar tamaño"></button>
         <div id="title"></div>
@@ -117,6 +190,7 @@
     <script src="icons.js?v=3411692820"></script>
     <script src="data.js"></script>
     <script src="cycleways.js"></script>
+    <script src="streets.js"></script>
     <script src="cycling.js"></script>
     <script src="app.js"></script>
     <script>

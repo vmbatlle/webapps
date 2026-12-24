@@ -17,8 +17,9 @@ Desde `zaragoza/`, ejecuta `python3 server.py` y abre [localhost:8773](http://lo
 | Estaciones Bizi | GBFS v2 de Bizi, [station_information](https://zaragoza.publicbikesystem.net/customer/gbfs/v2/en/station_information) | `station_id`, nombre sin número inicial, dirección para búsquedas y posición. |
 | Aparcabicis | Ayuntamiento, [JSON de aparcamientos](https://www.zaragoza.es/sede/servicio/urbanismo-infraestructuras/equipamiento/aparcamiento-bicicleta.json?rows=500&start=0) | `plazas` indica capacidad total. Se conserva cada ubicación de un mismo identificador y la última ficha si se repite en el mismo sitio. |
 | Red ciclista | Ayuntamiento, [catálogo 3997](https://www.zaragoza.es/web/espacio-de-datos/servicio/catalogo/3997) y [GeoJSON de IDEZar](https://idezar-sig.zaragoza.es/servicios/geoserver/movilidad/wfs?service=WFS&version=2.0.0&request=GetFeature&typeNames=movilidad:MU2_carriles_bici&outputFormat=application%2Fjson&srsName=EPSG:4326) | La propiedad `tipo_carri` agrupa carriles en calzada, en acera, sendas y vías calmadas. Se excluyen «en construcción» y «no municipal». |
+| Calles a 30 km/h | [Jerarquía viaria de IDEZar](https://idezar-sig.zaragoza.es/servicios/geoserver/movilidad/wfs?service=WFS&version=2.0.0&request=GetFeature&typeNames=movilidad:MU1_jerarquia_viaria&outputFormat=application%2Fjson&srsName=EPSG:4326) | Solo geometrías con `limite_vel = 30`. La copia inicial contiene 2.150 tramos de 3.644 registros. |
 
-Las cuatro primeras fuentes generan `dist/data.js` con filas de tipo, identificador, nombre, latitud, longitud y dato adicional. La última genera `dist/cycleways.js`. Las coordenadas WGS84 se redondean a seis decimales. Consulta las [condiciones de reutilización del Ayuntamiento](https://www.zaragoza.es/sede/portal/aviso-legal#condiciones).
+Las cuatro primeras fuentes generan `dist/data.js` con filas de tipo, identificador, nombre, latitud, longitud y dato adicional. Las capas WFS generan `dist/cycleways.js` y `dist/streets.js`, respectivamente. Las coordenadas WGS84 se redondean a seis decimales. Consulta las [condiciones de reutilización del Ayuntamiento](https://www.zaragoza.es/sede/portal/aviso-legal#condiciones).
 
 **Colores de línea.** La paleta `busColors` en `dist/app.js` es manual. Si cambia una línea, contrasta sus colores con las capas del [mapa diurno de Avanza](https://zaragoza.avanzagrupo.com/mapa-de-lineas/) y la [leyenda nocturna](https://zaragoza.avanzagrupo.com/wp-content/uploads/2020/04/Plano_marquesina-nocturna_abril2019.pdf). Los códigos desconocidos aparecen en gris. El icono de parada siempre es azul. El color de L1 y los de las categorías del mapa se definen en la interfaz.
 
@@ -29,7 +30,7 @@ Las cuatro primeras fuentes generan `dist/data.js` con filas de tipo, identifica
 | Próximas llegadas | Ayuntamiento, campo `destinos` del [poste urbano de ejemplo](https://www.zaragoza.es/sede/servicio/urbanismo-infraestructuras/transporte-urbano/poste-autobus/tuzsa-210.json) o del [andén de ejemplo](https://www.zaragoza.es/sede/servicio/urbanismo-infraestructuras/transporte-urbano/parada-tranvia/101.json). Se sustituye el número por el de la ficha abierta. Los postes rurales carecen de previsión. |
 | Bicis y anclajes libres | GBFS v2, [station_status](https://zaragoza.publicbikesystem.net/customer/gbfs/v2/en/station_status), unido por `station_id`. Se comprueba si la estación permite retirar o devolver bicis y se descartan respuestas de más de diez minutos. |
 | Cartografía | Teselas de [OpenStreetMap](https://www.openstreetmap.org/copyright) en `https://tile.openstreetmap.org/{z}/{x}/{y}.png`. El proveedor recibe las zonas visibles. Respeta su [política de uso](https://operations.osmfoundation.org/policies/tiles/). |
-| Trazado, distancia y tiempo estimado | [BRouter](https://brouter.de/brouter) recibe las coordenadas del recorrido, incluidos posibles ajustes o un punto intermedio. El porcentaje por tipo de vía se calcula en el dispositivo. |
+| Trazado, distancia y tiempo estimado | [BRouter](https://brouter.de/brouter) recibe las coordenadas del recorrido, incluidos posibles ajustes de acceso. El tiempo y el porcentaje por tipo de vía se calculan en el dispositivo. |
 
 Las llegadas se solicitan al abrir la ficha. Cada 45 segundos, con la página visible, se renuevan el estado de Bizi y las llegadas de la ficha abierta. Si faltan tiempos, se puede reintentar. En postes urbanos, «Ver en Avanza» abre la [página del poste](https://zaragoza-pasobus.avanzagrupo.com/frm_esquemaparadatime.php?poste=210) solo a petición del usuario. El enlace se oculta al recibir tiempos municipales.
 
@@ -39,9 +40,10 @@ Desde `zaragoza/` basta Python 3 con su biblioteca estándar. La actualización 
 
 ```sh
 bash refresh.sh --check            # Descarga, valida y compara sin escribir
-bash refresh.sh                    # Regenera ambos archivos
+bash refresh.sh                    # Regenera los tres archivos
 bash refresh.sh --only points      # Solo el directorio
 bash refresh.sh --only cycleways   # Solo las vías ciclables
+bash refresh.sh --only streets     # Solo las calles a 30 km/h
 python3 prepare_cycleways.py /ruta/red.geojson --check
 ```
 
@@ -70,13 +72,25 @@ Antes de publicar, verifica en la cuenta el plan gratuito, el consumo compartido
 
 Las [solicitudes estáticas](https://developers.cloudflare.com/workers/static-assets/billing-and-limitations/) son gratuitas e ilimitadas. [Workers Free](https://developers.cloudflare.com/workers/platform/limits/) admite 20.000 archivos por versión, hasta 25 MiB por archivo. El límite de 100.000 solicitudes dinámicas diarias por cuenta se restablece a medianoche UTC. ZaraGo sirve archivos estáticos. Si se agotan los límites gratuitos, detén la operación afectada. Si un proveedor externo limita peticiones, la función correspondiente puede quedar sin datos. No hay sustitución por servicios de pago.
 
-## Tema
+## Configuración y gestos
 
-El selector junto a Favoritos permite elegir Sistema, Claro u Oscuro. Sistema sigue los cambios del dispositivo en tiempo real. La elección se guarda en el navegador de cada dispositivo.
+En Configuración elige Sistema, Claro u Oscuro y qué servicios aparecen en los filtros, el mapa, los resultados y los favoritos. Se recuerda la elección en el dispositivo. Vuelve a pulsar cualquier filtro activo para deseleccionarlo y ocultar los puntos y la tarjeta inferior. Se mantienen la visibilidad de la red ciclista y el resumen de ruta si estaba abierto. Al volver a seleccionar un filtro reaparecen los puntos. Los desplazamientos automáticos se animan salvo si el dispositivo solicita reducir el movimiento.
 
-## Ubicación al iniciar
+En el filtro Bus se muestran todas las paradas visibles desde el nivel de zoom 15, incluido el nivel 16 de Mi ubicación. Al alejar más el mapa se ocultan iconos muy próximos.
 
-ZaraGo solicita una posición actual al abrirse solo si el navegador confirma que ya tiene permiso. Si el permiso está pendiente, denegado o no se puede comprobar, el mapa comienza en Plaza de España. El botón de ubicación permite solicitarla manualmente. La app no guarda las coordenadas ni mantiene un seguimiento continuo.
+Mantén pulsado el mapa o haz clic derecho para colocar un pin. La lista se ordena desde el pin. El botón «Ruta aquí» lo usa como destino y la cruz lo retira. Desliza desde el tirador o la cabecera de la tarjeta inferior para cambiar su altura. Arrastra hasta el borde inferior para ocultarla sin perder la selección. Desliza desde ese borde hacia arriba para recuperarla. La lista conserva su desplazamiento propio.
+
+Una ruta calculada se conserva al consultar fichas y favoritos durante la sesión. Al elegir **Ruta aquí** en un pin o **Ruta en bici** en una ficha, el trazado anterior sigue visible hasta que se dibuja el nuevo. Si el cálculo falla, puedes reintentarlo o cerrar el planificador para recuperar la ruta anterior. Pulsa el botón general de rutas para recuperar el resumen y **Finalizar ruta** o su cruz para borrarla. Recargar la página descarta el recorrido.
+
+## Ubicación
+
+Al abrir el planificador y al intercambiar los extremos se actualiza «Mi ubicación» si hay permiso. Antes de calcular, se espera una posición nueva cuando se usa ese origen o destino. Si falla la lectura, se puede reintentar o elegir un punto manualmente. Las posiciones elegidas en el mapa y las rutas ya calculadas se mantienen fijas.
+
+Con permiso concedido se solicita la ubicación al abrir, al volver a primer plano y cada 45 segundos con la página visible. Si el navegador no permite consultar el permiso, se reintenta tras una activación previa en ese dispositivo. Si iOS exige una nueva autorización, usa el botón de ubicación. El punto es azul con una posición reciente y gris sin ella o al superar dos minutos. El centro inicial es Plaza de España. No se guardan coordenadas.
+
+## Información legal de la beta
+
+Configuración incluye el aviso de uso, privacidad, almacenamiento local y enlaces a los proveedores. Antes de abrir la aplicación al público, revisa el alcance de la [LSSI, artículos 10 y 22](https://www.boe.es/buscar/act.php?id=BOE-A-2002-13758) y del [RGPD, artículo 13](https://eur-lex.europa.eu/legal-content/ES/TXT/?uri=CELEX%3A32016R0679). Según corresponda, completa la identificación y contacto del responsable, bases jurídicas, destinatarios, transferencias, conservación y ejercicio de derechos mediante información pública autorizada fuera del repositorio. El aviso actual describe la beta privada.
 
 ## Añadir a la pantalla de inicio
 
@@ -88,20 +102,20 @@ El service worker solo proporciona un aviso sin conexión. No almacena la sesió
 
 ## Cálculo de rutas
 
-Cada cálculo realiza como máximo dos consultas a BRouter. Ante un fallo temporal se repite una vez con las mismas coordenadas. Si BRouter no encuentra un acceso, la app prueba puntos cercanos del directorio local (paradas de bus, estaciones Bizi o aparcabicis) a un máximo de 100 m de los puntos elegidos.
+Cada cálculo realiza como máximo tres consultas a BRouter. Se comprueba cada respuesta mediante las etiquetas de vía que entrega BRouter, en ambos perfiles. La ruta original y sus reintentos usan el [perfil Fastbike](https://brouter.de/brouter/profiles2/fastbike.brf) con `alternativeidx=0`. Si se detecta un conflicto se conserva la ruta, se avisa en Detalles y se resaltan en rojo con rayas blancas los tramos localizables. Se consideran el sentido de recorrido, las rotondas y las excepciones ciclistas. La capa de IDEZar distingue carriles unidireccionales sin especificar la orientación legal. Una etiqueta ausente o desactualizada puede impedir detectar la infracción.
 
-Los marcadores A y B conservan las posiciones originales. A partir de 10 m de diferencia, la línea discontinua indica la separación en línea recta hasta el trazado. No verifica que ese tramo se pueda recorrer. Si un extremo del trazado queda a más de 150 m, se pide elegir otro punto. La duración y la distancia corresponden al recorrido calculado por BRouter.
+Ante un fallo temporal se repite una vez con las mismas coordenadas. Si BRouter no encuentra un acceso, la app prueba puntos cercanos del directorio local (paradas de bus, estaciones Bizi o aparcabicis) a un máximo de 100 m de los puntos elegidos.
+
+El punto blanco de origen y el pin rojo de destino conservan las posiciones originales. A partir de 10 m de diferencia, la línea discontinua indica la separación en línea recta hasta el trazado. No verifica que ese tramo se pueda recorrer. Si un extremo del trazado queda a más de 150 m, se pide elegir otro punto. La distancia procede de BRouter. Por defecto se muestra el tiempo de BRouter para cada perfil (campo `total-time` en segundos). En **Configuración → Ruta en bici → Velocidad media en bici** puedes elegir una velocidad fija para ambos recorridos. El cálculo local usa 5 km/h en tramos peatonales. Si falta el tiempo de BRouter y no has elegido velocidad, se estima a 15 km/h. Redondea al minuto más próximo, con un mínimo de un minuto. El cálculo local no modela por separado semáforos, pendientes ni esperas.
 
 ## Red ciclista y desglose de rutas
 
-El mapa superpone la red en Bizi, Aparcabicis y Ruta en bici. En móvil pulsa **Detalles** tras calcular. El análisis local divide el recorrido en segmentos de hasta 3 m, compara su centro con la red municipal (hasta 8 m de separación y 30° de diferencia en ambos sentidos) y asigna una sola categoría por segmento. Sin coincidencia municipal usa el tipo de vía de [OpenStreetMap](https://www.openstreetmap.org/copyright) cuando BRouter lo identifica. No se infiere que una calle sea pacificada solo por ser residencial. Si faltan datos se indica «Sin identificar».
+El mapa superpone la red en Bizi, Aparcabicis y Ruta en bici. En móvil pulsa **Detalles** tras calcular. El análisis local divide el recorrido en segmentos de hasta 3 m, compara su centro con la red municipal (hasta 8 m de separación y 30° de diferencia en ambos sentidos) y asigna una sola categoría por segmento. La red ciclista tiene prioridad sobre la jerarquía viaria. Las calles de 30 km/h se contabilizan como pacificadas en el recorrido sin superponerlas en el mapa ni reclasificar tramos ciclistas o peatonales identificados. Sin coincidencia municipal usa el tipo de vía de [OpenStreetMap](https://www.openstreetmap.org/copyright) cuando BRouter lo identifica. No se infiere que una calle sea pacificada solo por ser residencial. Si faltan datos se indica «Sin identificar».
 
 El porcentaje de vías ciclistas suma carriles bici en calzada y acera, sendas y vías ciclistas identificadas por OSM. Las vías pacificadas se muestran aparte. Las distancias se ajustan al total de BRouter y excluyen las conexiones discontinuas. Son estimaciones, especialmente en cruces o vías paralelas.
 
-### Preferencia por vías ciclistas
+### Ruta por defecto
 
-Si la primera ruta incluye al menos 100 m de otras calzadas y menos del 95 % de vías ciclistas, se prueba el perfil `safety` de BRouter. La comparación se omite si ya se usó un reintento. El máximo sigue siendo dos consultas por cálculo y la segunda opción tiene un plazo de cinco segundos.
+En Configuración → Ruta en bici elige **Más corta** (`fastbike`) o **Segura** ([Safety](https://brouter.de/brouter/profiles2/safety.brf), `safety`). El navegador recuerda la preferencia. El modo Manual anterior equivale a Más corta y Automático a Segura. Si solo se recibe una opción, se muestra esa.
 
-Se exige ganar al menos tres puntos porcentuales de vías ciclistas y reducir otras calzadas en al menos 50 m. El desvío máximo es del 10 % de la distancia y tres minutos adicionales. Se descartan alternativas que añadan más de 60 m peatonales, 30 m sin identificar o 20 m de separación adicional en cualquier acceso. Se compara el itinerario completo, sin interpolar atajos.
-
-Para la segunda consulta se busca el tramo de calzada más largo de más de 80 m entre dos tramos ciclistas que tenga una vía ciclista municipal aproximadamente paralela a entre 8 y 50 m en su zona central. Si existe, se añade un punto intermedio sobre esa vía al perfil `safety`. BRouter calcula el recorrido y las conexiones. El punto intermedio no cambia por sí mismo el color de la ruta ni los umbrales de selección. Si la alternativa falla se conserva la ruta inicial.
+Ambos perfiles usan el trazado original de BRouter con `alternativeidx=0`. La red municipal solo interviene en la visualización y el desglose. Puedes alternar las rutas sin consultas adicionales.

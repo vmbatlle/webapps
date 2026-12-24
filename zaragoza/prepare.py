@@ -6,7 +6,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from urllib.request import urlopen
 
-from prepare_cycleways import URL as WFS_URL, build_cycleways
+from prepare_cycleways import URL as WFS_URL, build_cycleways, STREETS_URL, build_streets
 
 DIST = Path(__file__).resolve().parent / "dist"
 BASE = "https://www.zaragoza.es/sede/servicio/urbanismo-infraestructuras/"
@@ -90,15 +90,20 @@ def build_points(fetch):
 
 def refresh(only="all", check=False, geojson=None, fetch=download, dist=DIST):
     outputs = {}
-    if only != "cycleways":
+    if only in ("all", "points"):
         points = build_points(fetch)
         print("Bus, tranvía, Bizi y aparcabicis", [sum(p[0] == k for p in points) for k in range(4)])
         outputs["data.js"] = ("points", points)
-    if only != "points":
+    if only in ("all", "cycleways"):
         data = json.loads(geojson.read_text(encoding="utf-8")) if geojson else fetch(WFS_URL)
         lines = build_cycleways(data)
         print("Polilíneas", {k: len(v) for k, v in lines.items()})
         outputs["cycleways.js"] = ("cycleways", lines)
+
+    if only in ("all", "streets"):
+        streets = build_streets(fetch(STREETS_URL))
+        print("Tramos a 30 km/h", len(streets))
+        outputs["streets.js"] = ("streets30", streets)
 
     # Validar y serializar el conjunto antes de sustituir cada archivo completo.
     pending = {}
@@ -123,7 +128,7 @@ def refresh(only="all", check=False, geojson=None, fetch=download, dist=DIST):
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--check", action="store_true", help="comparar sin escribir")
-    parser.add_argument("--only", choices=["all", "points", "cycleways"], default="all")
+    parser.add_argument("--only", choices=["all", "points", "cycleways", "streets"], default="all")
     parser.add_argument("geojson", nargs="?", type=Path, help="fichero WFS local para --only cycleways")
     args = parser.parse_args(argv)
     if args.geojson and args.only != "cycleways":

@@ -32,7 +32,8 @@ test("Clasifica por metros en ambos sentidos y excluye la vía pacificada del to
       result.rows.reduce((n, r) => n + r.percent, 0),
       100,
     );
-    assert.equal(result.parts.length, 4);
+    assert.equal(result.parts.length, 3);
+    assert.equal(result.rows.find((r) => r.type === "lane").percent, 50);
   }
 });
 
@@ -54,51 +55,138 @@ test("Una calle paralela fuera de tolerancia queda sin identificar", () => {
   assert.equal(cycling.analyze(line, 60).percent, 0);
 });
 
-test("Salvador Allende a Delicias Salidas prioriza vías ciclistas con un desvío moderado", () => {
-  function sample(length, seconds, percent, road, walk) {
-    return {
-      length,
-      seconds,
-      analysis: {
-        percent,
-        rows: [
-          { type: "road", distance: road },
-          { type: "walk", distance: walk },
-        ],
-      },
-    };
-  }
-  const base = sample(4478, 816, 71, 828, 68);
-  const better = sample(4713, 842, 79, 446, 114);
-  assert.ok(cycling.shouldCompare(base));
-  assert.ok(cycling.preferAlternative(base, better));
-  assert.ok(!cycling.preferAlternative(base, sample(4317, 804, 77, 0, 330)));
-  assert.ok(!cycling.preferAlternative(base, { ...better, length: 5000 }));
-  assert.ok(!cycling.preferAlternative(base, { ...better, seconds: 1000 }));
-  assert.ok(!cycling.shouldCompare(sample(1200, 240, 94, 72, 0)));
+test("Las calles de 30 cuentan como pacificadas sin sustituir carriles ni aceras", () => {
+  const line = [pos(0), pos(30)];
+  const streets30 = [line];
+  const local = runInNewContext(code + "\ncycling", {
+    cycleways: {},
+    streets30,
+  });
+  const route = local.analyze(line, 30);
+  assert.equal(route.rows[0].type, "calm");
+  assert.equal(route.percent, 0);
+  const messages = [
+    ["Longitude", "Latitude", "WayTags"],
+    [line[1][1] * 1e6, line[1][0] * 1e6, "highway=footway"],
+  ];
+  assert.equal(local.analyze(line, 30, messages).rows[0].type, "walk");
+  const overlap = runInNewContext(code + "\ncycling", {
+    cycleways: network,
+    streets30,
+  });
+  assert.equal(overlap.analyze(line, 30).rows[0].type, "lane");
 });
 
-test("Busca el carril paralelo sin reclasificar la calzada original", () => {
-  const offset = (x) => [pos(x)[0] + 30 / 111100, pos(x)[1]];
-  const graph = {
-    lane: [
-      [pos(-30), pos(0)],
-      [pos(180), pos(210)],
-    ],
-    side: [[offset(0), offset(180)]],
-    calm: [[pos(0), pos(180)]],
-  };
-  function analyze(graph) {
-    const engine = runInNewContext(code + "\ncycling", { cycleways: graph });
-    const analysis = engine.analyze([pos(-30), pos(210)], 240, [
-      ["Longitude", "Latitude", "WayTags"],
-      [pos(210)[1] * 1e6, pos(210)[0] * 1e6, "highway=primary"],
-    ]);
-    return engine.parallelPoint({ analysis });
+test("Comprueba los sentidos de circulación y las excepciones ciclistas por tramo", () => {
+  const wrong = (tags) =>
+    cycling.againstTraffic([["WayTags"], ["highway=residential"], [tags]]);
+  for (const way of [
+    "cycleway",
+    "residential",
+    "living_street",
+    "pedestrian",
+  ]) {
+    const tags = "highway=" + way + " oneway=yes";
+    assert.equal(wrong(tags), false);
+    assert.equal(wrong("reversedirection=yes " + tags), true);
+    assert.equal(
+      wrong("reversedirection=yes " + tags + " oneway:bicycle=no"),
+      false,
+    );
   }
-  assert.equal(analyze(graph), null);
-  const via = analyze({ ...graph, calm: [] });
-  assert.ok(Math.abs(via[0] - offset(90)[0]) < 0.000001);
-  assert.ok(Math.abs(via[1] - offset(90)[1]) < 0.000001);
-  assert.equal(analyze({ ...graph, calm: [], side: [] }), null);
+  assert.equal(wrong("bicycle:forward=no"), true);
+  assert.equal(
+    wrong("oneway=yes reversedirection=yes bicycle:backward=yes"),
+    false,
+  );
+  assert.equal(wrong("oneway=-1"), true);
+  assert.equal(wrong("oneway=-1 reversedirection=yes"), false);
+  assert.equal(wrong("junction=roundabout reversedirection=yes"), true);
+  assert.equal(
+    wrong("oneway=no oneway:bicycle=yes reversedirection=yes"),
+    true,
+  );
+  assert.equal(
+    wrong("oneway=yes reversedirection=yes cycleway=opposite_lane"),
+    false,
+  );
+  assert.equal(
+    wrong(
+      "oneway=yes reversedirection=yes cycleway:left=lane cycleway:left:oneway=-1",
+    ),
+    false,
+  );
+  assert.equal(
+    wrong("oneway=yes reversedirection=yes cycleway:right=shared_lane"),
+    true,
+  );
+});
+
+test("El aviso conserva solo los vértices del tramo en sentido contrario", () => {
+  const line = [0, 1, 2, 3, 4].map((i) => [41.65, -0.88 + i / 10000]);
+  const messages = [
+    ["Longitude", "Latitude", "WayTags"],
+    [-879900, 41650000, "highway=residential"],
+    [-879700, 41650000, "highway=cycleway oneway=yes reversedirection=yes"],
+    [-879600, 41650000, "highway=cycleway"],
+  ];
+  const result = cycling.analyze(line, 33, messages);
+  assert.equal(result.wrongWay, true);
+  assert.deepEqual(Array.from(result.conflicts[0]), line.slice(1, 4));
+  messages[2][2] += " oneway:bicycle=no";
+  assert.equal(cycling.analyze(line, 33, messages).wrongWay, false);
+});
+
+test("Desnivel acumulado con cotas, desnivel neto y datos ausentes", () => {
+  const heights = [
+    [0, 0, 205.75],
+    [0, 0, 198],
+  ];
+  const e = cycling.elevation({ "filtered ascend": "1" }, heights);
+  assert.equal(e.up, 1);
+  assert.equal(e.down, 9);
+  assert.equal(
+    cycling.elevation({ "filtered ascend": "12", "plain-ascend": "5" }, [])
+      .down,
+    7,
+  );
+  assert.equal(cycling.elevation({ "filtered ascend": 0 }, []).down, null);
+  assert.equal(cycling.elevation({}, heights), null);
+});
+
+test("Usa una media ciclista común y distingue los tramos a pie", () => {
+  assert.equal(cycling.travelMinutes(3488, [], 15), 14);
+  assert.equal(cycling.travelMinutes(4713, [], 15), 19);
+  assert.equal(cycling.travelMinutes(4713, [], 20), 14);
+  assert.equal(
+    cycling.travelMinutes(1500, [{ type: "walk", distance: 500 }], 15),
+    10,
+  );
+  assert.equal(cycling.travelMinutes(40, [], 15), 1);
+});
+
+test("Agrupa prioridad peatonal y 30 km/h sin mezclar tramos a pie", () => {
+  const local = runInNewContext(code + "\ncycling", { cycleways: {} });
+  const line = [pos(0), pos(30)];
+  for (const [tags, expected] of [
+    ["highway=living_street", "calm"],
+    ["highway=residential maxspeed=30", "calm"],
+    ["highway=pedestrian", "walk"],
+    ["highway=primary", "other"],
+    ["highway=cycleway", "lane"],
+  ]) {
+    const messages = [
+      ["Longitude", "Latitude", "WayTags"],
+      [line[1][1] * 1e6, 41650000, tags],
+    ];
+    assert.equal(local.analyze(line, 30, messages).rows[0].type, expected);
+  }
+});
+
+test("Usa el tiempo del perfil salvo al elegir velocidad fija o faltar la duración", () => {
+  assert.equal(cycling.travelMinutes(3000, [], "brouter", 842), 14);
+  assert.equal(cycling.travelMinutes(3000, [], "brouter", 600), 10);
+  assert.equal(cycling.travelMinutes(3000, [], "20", 842), 9);
+  for (const seconds of [0, NaN, undefined, -1])
+    assert.equal(cycling.travelMinutes(3000, [], "brouter", seconds), 12);
 });
