@@ -1285,3 +1285,29 @@ main section[hidden] {
 #line-filter:has([aria-pressed="true"]) button[aria-pressed="false"] {
   opacity: 0.6;
 }
+
+.brand {
+  position: relative;
+}
+#connection:not(:empty) {
+  position: absolute;
+  bottom: -8px;
+  right: 0;
+  white-space: nowrap;
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0;
+  color: var(--blue);
+}
+.brand:has(#connection:not(:empty)) {
+  transform: translateY(-4px);
+}
+#offline-options small {
+  display: block;
+  line-height: 1.4;
+  font-size: 13px;
+}
+#offline-state {
+  color: var(--blue);
+  font-weight: 600;
+}

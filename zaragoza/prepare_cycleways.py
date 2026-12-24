@@ -58,6 +58,57 @@ def build_streets(data):
     return lines
 
 
+STREET_TYPES = {
+    "AN": ("Andador", "And."), "AV": ("Avenida", "Av."),
+    "BLV": ("Bulevar", "Blvr."), "CJ": ("Callejón", "Cjón."),
+    "CL": ("Calle", "C."), "CN": ("Camino", "Cno."),
+    "CR": ("Carrera", "Cra."), "CT": ("Carretera", "Ctra."),
+    "GL": ("Glorieta", "Gta."), "JR": ("Jardines", "Jdnes."),
+    "PJ": ("Pasaje", "Pje."), "PL": ("Plaza", "Pza."),
+    "PQ": ("Parque", "Pque."), "PS": ("Paseo", "P.º"),
+    "PT": ("Puente", "Pte."), "RD": ("Ronda", "Rda."),
+    "RT": ("Rotonda", "Rta."), "TR": ("Travesía", "Tr.ª"),
+    "VI": ("Vía", "Vía"),
+}
+
+
+def street_label(raw, street_type=None):
+    """Pasar del orden de catálogo al de lectura en el plano."""
+    name, _, prefix = (raw or "").partition(",")
+    words = (prefix + " " + name).title().split()
+    has_type = street_type in STREET_TYPES
+    if words and has_type:
+        full, short = STREET_TYPES[street_type]
+        if words[0] in (full, short):
+            words.pop(0)
+        words.insert(0, short)
+    for i, word in enumerate(words):
+        if (i and word in {"De", "Del", "Y", "En", "Al"}) or (
+            i > int(has_type) and word in {"La", "Las", "Los", "El"}
+        ):
+            words[i] = word.lower()
+        elif set(word.upper()) <= set("IVX"):
+            words[i] = word.upper()
+    return " ".join(words)
+
+
+def build_basemap(data):
+    """Reutilizar por índice las geometrías de calles ya incluidas en streets30."""
+    roads = []
+    index = 0
+    for feature in data["features"]:
+        properties = feature["properties"]
+        kind = int((properties.get("tipo") or "04")[:2])
+        name = street_label(properties.get("direccion"), properties.get("tipo_via"))
+        for path in segments(feature):
+            if properties["limite_vel"] == 30:
+                roads.append([kind, name, index])
+                index += 1
+            else:
+                roads.append([kind, name, path])
+    return roads
+
+
 if __name__ == "__main__":
     import sys
     from prepare import main

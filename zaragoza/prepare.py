@@ -6,8 +6,9 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from urllib.request import urlopen
 
+from prepare_offline import offline_files
 from prepare_transit import build_transit
-from prepare_cycleways import URL as WFS_URL, build_cycleways, STREETS_URL, build_streets
+from prepare_cycleways import URL as WFS_URL, build_cycleways, STREETS_URL, build_streets, build_basemap
 
 DIST = Path(__file__).resolve().parent / "dist"
 BASE = "https://www.zaragoza.es/sede/servicio/urbanismo-infraestructuras/"
@@ -102,9 +103,11 @@ def refresh(only="all", check=False, geojson=None, fetch=download, dist=DIST):
         outputs["cycleways.js"] = ("cycleways", lines)
 
     if only in ("all", "streets"):
-        streets = build_streets(fetch(STREETS_URL))
+        street_data = fetch(STREETS_URL)
+        streets = build_streets(street_data)
         print("Tramos a 30 km/h", len(streets))
         outputs["streets.js"] = ("streets30", streets)
+        outputs["basemap.js"] = ("cityRoads", build_basemap(street_data))
 
     if only in ("all", "points", "transit"):
         if only == "transit":
@@ -125,6 +128,11 @@ def refresh(only="all", check=False, geojson=None, fetch=download, dist=DIST):
         else:
             pending[target] = content
             print(filename, "cambios detectados")
+    if (dist / "index.html").exists():
+        for target, content in offline_files(dist, pending).items():
+            if content != target.read_bytes():
+                pending[target] = content
+                print(target.name, "cambios detectados")
     if check or not pending:
         return
     with TemporaryDirectory(dir=dist.parent) as temp:

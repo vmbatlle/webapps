@@ -97,15 +97,52 @@ function busBadge(line) {
   );
 }
 const map = L.map("map", {
+  minZoom: 2, maxZoom: 19,
   zoomControl: false,
   attributionControl: false,
 }).setView([41.652, -0.881], 16);
 L.control.attribution({ position: "topright", prefix: false }).addTo(map);
-L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
+let offline = !navigator.onLine || document.documentElement.hasAttribute("data-offline");
+const saver = $("save-data");
+const savedDataMode = localStorage.getItem("zarago.saveData");
+saver.checked = savedDataMode === "on" ||
+  (savedDataMode === null && navigator.connection?.saveData === true);
+const baseMap = $("base-map");
+const savedMap = localStorage.getItem("zarago.baseMap");
+baseMap.value = ["local", "osm"].includes(savedMap) ? savedMap : "auto";
+baseMap.onchange = () => {
+  localStorage.setItem("zarago.baseMap", baseMap.value);
+  unavailableTiles = false;
+  updateBase();
+};
+let streetMap, unavailableTiles = false;
+const tiles = L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
   maxZoom: 19,
   attribution:
     '© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> · Ayto. Zaragoza',
-}).addTo(map);
+});
+function updateBase() {
+  const local = offline || unavailableTiles || baseMap.value === "local" ||
+    (baseMap.value === "auto" && saver.checked);
+  $("connection").textContent = offline ? "Sin conexión"
+    : saver.checked ? "Ahorro de datos" : local ? "Plano local" : "";
+  if (local) {
+    streetMap ??= municipalMap();
+    streetMap.addTo(map);
+    tiles.remove();
+  } else {
+    tiles.addTo(map);
+    streetMap?.remove();
+  }
+}
+tiles.on("load", () => {
+  const images = tiles.getContainer()?.querySelectorAll("img");
+  if (images?.length && !Array.from(images).some((img) => img.naturalWidth)) {
+    unavailableTiles = true;
+    // Leaflet termina de procesar la última imagen antes de retirar la capa.
+    queueMicrotask(updateBase);
+  }
+});
 let ref = [41.652, -0.881],
   located = false,
   filter = 4,
@@ -248,7 +285,7 @@ function sorted() {
   );
 }
 function biziAvailability(p) {
-  const station = status[p.id];
+  const station = !offline && Date.now() - lastBizi < 90000 && status[p.id];
   const count = (enabled, value) =>
     enabled && Number.isInteger(value) && value >= 0 ? value : "—";
   const bikes = count(station?.is_renting, station?.num_bikes_available);
@@ -459,6 +496,7 @@ function choose(t) {
   main.className =
     track && mode === "route" && mobile() && !detailsOpen ? "mini" : "";
   panel();
+  if (filter === 2) refresh();
 }
 function home(m = "home") {
   if (m !== "route") restoreRoute();
@@ -634,7 +672,7 @@ function draw() {
             '</button><button onclick="clearPin();home()" aria-label="Quitar pin">' +
             icon("x") +
             "</button>"
-        : '<button aria-label="Actualizar" onclick="refresh()">' +
+        : '<button aria-label="Actualizar" onclick="refresh(true)">' +
             icon("refresh-cw") +
             "</button>",
     );
@@ -707,7 +745,9 @@ function capacity(p) {
     stat(bikes, bikes === 1 ? "bici" : "bicis") +
     stat(docks, docks === 1 ? "anclaje libre" : "anclajes libres") +
     "</div>" +
-    (!status[p.id] ? "<small>Sin datos en directo</small>" : "")
+    (offline ? "<small>Conéctate para consultar la disponibilidad.</small>"
+      : saver.checked ? '<button onclick="refresh(true)">Consultar disponibilidad</button>'
+      : !status[p.id] ? "<small>Sin datos en directo</small>" : "")
   );
 }
 const transitStops = new Map(
@@ -856,18 +896,28 @@ function showArrivals(p) {
   const missing = activeLine && !lineLayer
     ? "<small>Sin trazado disponible para esta parada.</small>"
     : "";
+  if (offline) {
+    $("times").innerHTML = missing + "<small>Conéctate para ver las próximas llegadas.</small>";
+    return;
+  }
+  if (saver.checked && predictions === undefined) {
+    $("times").innerHTML = missing +
+      '<button onclick="detail(true, true)">Consultar llegadas</button>';
+    return;
+  }
   const visible = predictions?.filter(
     (a) => !activeLine || p.t === 1 || lineKey(a.linea) === activeLine,
   );
   $("times").innerHTML = missing + (visible?.length
-    ? arrivals(p, visible)
+    ? arrivals(p, visible) + (saver.checked
+      ? '<button onclick="detail(true, true)">Actualizar llegadas</button>' : "")
     : predictions === null
       ? "Consultando llegadas…"
       : '<div class="controls"><small>Sin previsiones' +
         (activeLine ? " para la línea " + esc(activeLine) : "") +
         "</small>" +
         (p.t || /^\d+$/.test(p.id)
-          ? '<button onclick="detail(true)">Reintentar</button>'
+          ? '<button onclick="detail(true, true)">Consultar llegadas</button>'
           : "") + "</div>");
 }
 
@@ -891,7 +941,7 @@ function arrivals(p, destinations) {
       .join("")
   );
 }
-async function detail(update = false) {
+async function detail(update = false, manual = false) {
   const p = selected,
     v = ++version;
   const urban = p.t === 0 && /^\d+$/.test(p.id);
@@ -920,18 +970,23 @@ async function detail(update = false) {
     $("capacity").innerHTML = capacity(p);
     render();
   }
-  if (p.t > 1) return;
-  if (!urban && p.t === 0) {
-    predictions = [];
+  if (p.t > 1) {
+    if (!update && p.t === 2) refresh();
+    return;
+  }
+  if (offline || (saver.checked && !manual) || (!urban && p.t === 0)) {
+    if (urban) $("avanza").hidden = true;
+    predictions = saver.checked && (urban || p.t) ? undefined : [];
     showArrivals(p);
     return;
   }
-  if (!update) showArrivals(p);
+  if (manual) predictions = null;
+  if (!update || manual) showArrivals(p);
   try {
     const endpoint = p.t ? "parada-tranvia/" : "poste-autobus/tuzsa-";
     const r = await get(api + endpoint + p.id + ".json");
     if (v !== version || selected !== p || mode !== "detail") return;
-    if (!Array.isArray(r.destinos)) throw new Error("Sin previsiones");
+    if (offline || !Array.isArray(r.destinos)) throw new Error("Sin previsiones");
     const destinations = r.destinos.flatMap((a) => {
       if (String(a?.minutos ?? "").trim()) return [a];
       if (String(a?.tiempo ?? "").trim()) return [{ ...a, minutos: null }];
@@ -941,28 +996,42 @@ async function detail(update = false) {
     });
     if (!destinations.length) throw new Error("Sin previsiones");
     predictions = destinations;
+    lastArrivals = Date.now();
     if (urban) $("avanza").hidden = true;
   } catch {
     if (v !== version || selected !== p || mode !== "detail") return;
-    if (urban) $("avanza").hidden = false;
+    if (urban) $("avanza").hidden = offline;
     predictions = [];
   }
   showArrivals(p);
 }
-let loadingBizi = false;
-async function refresh() {
-  if (mode === "detail" && selected.t < 2) detail(true);
-  if (loadingBizi || hiddenTypes.has(2)) return;
+let loadingBizi = false, lastBizi = 0, lastArrivals = 0;
+async function refresh(manual = false) {
+  if (offline) {
+    if (manual && navigator.onLine) return connectionChanged();
+    if (manual) notify("Sin conexión. Puedes consultar el plano y las líneas.");
+    return;
+  }
+  if (!manual && (saver.checked || document.hidden)) return;
+  if (mode === "detail" && selected.t < 2) {
+    if (manual || !predictions?.length || Date.now() - lastArrivals >= 30000)
+      return detail(true, manual);
+    return;
+  }
+  if (loadingBizi || hiddenTypes.has(2) ||
+      (mode === "detail" ? selected.t !== 2 : ![2, 4].includes(filter)) ||
+      (mode === "route" && !q) || (!manual && Date.now() - lastBizi < 30000)) return;
   loadingBizi = true;
   try {
     let r = await get(
       "https://zaragoza.publicbikesystem.net/customer/gbfs/v2/en/station_status",
     );
     if (
-      !Number.isFinite(r.last_updated) ||
+      offline || !Number.isFinite(r.last_updated) ||
       Date.now() / 1000 - r.last_updated > 600
     )
       throw Error();
+    lastBizi = Date.now();
     status = Object.fromEntries(r.data.stations.map((s) => [s.station_id, s]));
   } catch {
     status = {};
@@ -1307,6 +1376,7 @@ function displayRoute(useSafe) {
 
 async function calculate() {
   if (routing || track) return;
+  if (offline) return notify("Conéctate para calcular una nueva ruta en bici.");
   if (!ends[0] || !ends[1]) return notify("Selecciona el origen y el destino.");
   const preferSafe = defaultProfile.value === "safety";
   const v = ++version;
@@ -1745,11 +1815,56 @@ document.addEventListener(
   true,
 );
 $("handle").onclick = () => (main.className = main.className ? "" : "large");
+function connectionChanged() {
+  offline = !navigator.onLine;
+  unavailableTiles = false;
+  resetLiveData();
+}
+function resetLiveData() {
+  updateBase();
+  status = {};
+  lastBizi = 0;
+  if (mode === "detail") {
+    detail(true);
+    if (selected.t === 2) refresh();
+  } else {
+    draw();
+    refresh();
+  }
+}
+saver.onchange = () => {
+  localStorage.setItem("zarago.saveData", saver.checked ? "on" : "off");
+  resetLiveData();
+};
+window.addEventListener("offline", connectionChanged);
+window.addEventListener("online", connectionChanged);
+updateBase();
 focus(ref, 16, true);
 panel();
 syncSheetBack();
 locateIfGranted();
 refresh();
 setInterval(() => {
-  if (!document.hidden) refresh();
+  if (document.hidden || offline) return;
+  if (!saver.checked) refresh();
+  else expireLiveData();
 }, 45000);
+function expireLiveData() {
+  if (mode === "detail" && selected.t < 2 && predictions?.length &&
+      Date.now() - lastArrivals >= 45000) {
+    predictions = saver.checked ? undefined : [];
+    showArrivals(selected);
+  }
+  if (lastBizi && Date.now() - lastBizi >= 45000) {
+    lastBizi = 0;
+    status = {};
+    if (mode === "detail" && selected.t === 2) detail(true);
+    else if (mode !== "detail" && (filter === 2 || filter === 4)) draw();
+  }
+}
+document.addEventListener("visibilitychange", () => {
+  if (!document.hidden) {
+    expireLiveData();
+    refresh();
+  }
+});

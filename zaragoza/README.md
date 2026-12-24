@@ -1,6 +1,6 @@
 # ZaraGo
 
-Aplicación móvil para consultar el transporte de Zaragoza y planificar rutas en bici. El Worker sirve únicamente `dist/`. El navegador busca en el directorio local, calcula distancias y consulta directamente los servicios externos. La beta requiere conexión a Internet.
+Aplicación móvil para consultar el transporte de Zaragoza y planificar rutas en bici. El Worker sirve únicamente `dist/`. El navegador busca en el directorio local, calcula distancias y consulta directamente los servicios externos. Tras una primera apertura con conexión, se puede usar el plano municipal y el directorio sin red.
 
 ## Arranque local
 
@@ -19,7 +19,7 @@ Desde `zaragoza/`, ejecuta `python3 server.py` y abre [localhost:8773](http://lo
 | Red ciclista | Ayuntamiento, [catálogo 3997](https://www.zaragoza.es/web/espacio-de-datos/servicio/catalogo/3997) y [GeoJSON de IDEZar](https://idezar-sig.zaragoza.es/servicios/geoserver/movilidad/wfs?service=WFS&version=2.0.0&request=GetFeature&typeNames=movilidad:MU2_carriles_bici&outputFormat=application%2Fjson&srsName=EPSG:4326) | La propiedad `tipo_carri` agrupa carriles en calzada, en acera, sendas y vías calmadas. Se excluyen «en construcción» y «no municipal». |
 | Calles a 30 km/h | [Jerarquía viaria de IDEZar](https://idezar-sig.zaragoza.es/servicios/geoserver/movilidad/wfs?service=WFS&version=2.0.0&request=GetFeature&typeNames=movilidad:MU1_jerarquia_viaria&outputFormat=application%2Fjson&srsName=EPSG:4326) | Solo geometrías con `limite_vel = 30`. La copia inicial contiene 2.150 tramos de 3.644 registros. |
 
-Las cuatro primeras fuentes generan `dist/data.js` con filas de tipo, identificador, nombre, latitud, longitud y dato adicional. Las capas WFS generan `dist/cycleways.js` y `dist/streets.js`, respectivamente. Las coordenadas WGS84 se redondean a seis decimales. Consulta las [condiciones de reutilización del Ayuntamiento](https://www.zaragoza.es/sede/portal/aviso-legal#condiciones).
+Las cuatro primeras fuentes generan `dist/data.js` con filas de tipo, identificador, nombre, latitud, longitud y dato adicional. Las capas WFS generan `dist/cycleways.js` y `dist/streets.js`. La jerarquía viaria también genera `dist/basemap.js` con los nombres y tramos del plano local. Los tramos a 30 km/h se referencian por índice para evitar duplicar geometrías. Las coordenadas WGS84 se redondean a seis decimales. Consulta las [condiciones de reutilización del Ayuntamiento](https://www.zaragoza.es/sede/portal/aviso-legal#condiciones).
 
 **Colores de línea.** La paleta `busColors` en `dist/app.js` es manual. Si cambia una línea, contrasta sus colores con las capas del [mapa diurno de Avanza](https://zaragoza.avanzagrupo.com/mapa-de-lineas/) y la [leyenda nocturna](https://zaragoza.avanzagrupo.com/wp-content/uploads/2020/04/Plano_marquesina-nocturna_abril2019.pdf). Los códigos desconocidos aparecen en gris. El icono de parada siempre es azul. El color de L1 y los de las categorías del mapa se definen en la interfaz.
 
@@ -32,7 +32,7 @@ Las cuatro primeras fuentes generan `dist/data.js` con filas de tipo, identifica
 | Cartografía | Teselas de [OpenStreetMap](https://www.openstreetmap.org/copyright) en `https://tile.openstreetmap.org/{z}/{x}/{y}.png`. El proveedor recibe las zonas visibles. Respeta su [política de uso](https://operations.osmfoundation.org/policies/tiles/). |
 | Trazado, distancia y tiempo estimado | [BRouter](https://brouter.de/brouter) recibe las coordenadas del recorrido, incluidos posibles ajustes de acceso. El tiempo y el porcentaje por tipo de vía se calculan en el dispositivo. |
 
-Las llegadas se solicitan al abrir la ficha. Cada 45 segundos, con la página visible, se renuevan el estado de Bizi y las llegadas de la ficha abierta. Si faltan tiempos, se puede reintentar. En postes urbanos, «Ver en Avanza» abre la [página del poste](https://zaragoza-pasobus.avanzagrupo.com/frm_esquemaparadatime.php?poste=210) solo a petición del usuario. El enlace se oculta al recibir tiempos municipales.
+En el modo normal se solicitan llegadas al abrir una ficha. Cada 45 segundos, con conexión y la página visible, se actualizan las llegadas de la ficha abierta o la disponibilidad de Bizi si la vista la utiliza. Si faltan tiempos, se puede reintentar. En postes urbanos, «Ver en Avanza» abre la [página del poste](https://zaragoza-pasobus.avanzagrupo.com/frm_esquemaparadatime.php?poste=210) solo a petición del usuario. El enlace se oculta al recibir tiempos municipales.
 
 ### Filtrar llegadas por línea
 
@@ -52,7 +52,7 @@ bash refresh.sh                    # Regenera los archivos de datos
 bash refresh.sh --only points      # Directorio y recorridos asociados
 bash refresh.sh --only transit     # Recorridos a partir del directorio local
 bash refresh.sh --only cycleways   # Solo las vías ciclables
-bash refresh.sh --only streets     # Solo las calles a 30 km/h
+bash refresh.sh --only streets     # Calles a 30 km/h y plano municipal
 python3 prepare_cycleways.py /ruta/red.geojson --check
 python3 prepare_transit.py --check # Equivale a --only transit --check
 ```
@@ -69,6 +69,7 @@ Si cambia una fuente, revisa las URL y los campos en `prepare.py` y `prepare_tra
 
 ```sh
 # Desde zaragoza/
+python3 prepare_offline.py
 python3 -m unittest
 git diff --check
 cd worker
@@ -108,9 +109,22 @@ Configuración incluye el aviso de uso, privacidad, almacenamiento local y enlac
 
 Abre el sitio por HTTPS y completa el acceso en el navegador. En iPhone o iPad, usa Compartir → Añadir a pantalla de inicio en Safari y activa «Abrir como app web» si aparece. En Chrome para Android, abre el menú y selecciona «Añadir a pantalla de inicio» o «Instalar aplicación». El sistema puede volver a solicitar identificación al abrir la app.
 
-El manifiesto se solicita con las credenciales de la sesión. No excluyas el manifiesto, los iconos ni otras rutas de Cloudflare Access. El navegador revalida la página y el código propio en cada carga. Los iconos de instalación se guardan un día. Las librerías y fuentes tienen un año de caché privada. Al sustituir una de ellas, actualiza el parámetro `v` de su URL en HTML o CSS con los primeros diez caracteres del SHA-256 del archivo.
+### Sin conexión y ahorro de datos
 
-El service worker solo proporciona un aviso sin conexión. No almacena la sesión, la página privada, las consultas de transporte ni mapas. Las consultas de la app usan `no-store`.
+Abre ZaraGo con conexión **desde el icono instalado** y espera a que Configuración → Mapa y conexión indique «Disponible sin conexión en este dispositivo». El navegador y la app instalada pueden tener almacenamientos distintos. Prueba a cerrar la app y abrirla en modo avión. Si el sistema libera espacio o borras los datos del sitio, vuelve a abrirla con conexión.
+
+- Sin red se puede explorar el plano municipal, buscar paradas, ver líneas y recorridos por sentido, consultar favoritos, estaciones Bizi, aparcabicis y la red ciclista. La ubicación depende del dispositivo. El plano solo cubre las vías incluidas en la capa municipal. Puede tener huecos, sobre todo fuera del casco urbano.
+- En **Mapa** elige **Automático**, **Mapa local** u **OpenStreetMap (OSM)**. La elección se guarda en el dispositivo. Automático usa OSM salvo con ahorro de datos. El mapa local nunca solicita teselas externas. Si eliges OSM se usa con cobertura incluso en modo de ahorro. Sin red se muestra el plano municipal hasta recuperar la conexión.
+- Activa **Ahorro de datos** para detener las consultas automáticas de llegadas y disponibilidad de Bizi. Si el navegador comunica que está ahorrando datos se activa inicialmente. Los botones de consulta permiten solicitar llegadas y disponibilidad de Bizi de forma manual. Se necesita conexión para esas consultas y para calcular nuevas rutas ciclistas. Una ruta ya calculada sigue en la sesión hasta cerrar o recargar.
+- La aplicación no descarga teselas de OpenStreetMap para usarlas sin conexión. Si el mapa en línea falla, cambia al plano municipal. Este plano se dibuja en el dispositivo y no usa un proveedor adicional.
+
+### Copia local y control de acceso
+
+La navegación en línea pasa por Cloudflare Access. El service worker devuelve las redirecciones y los errores HTTP sin sustituirlos. Si la red falla al abrir `/` o `/index.html`, sirve la interfaz estática generada durante la preparación. La copia contiene únicamente archivos de la aplicación y datos públicos. No almacena respuestas de autenticación, cookies, coordenadas personales, consultas de transporte ni rutas calculadas. Las peticiones en directo usan `no-store`.
+
+Quien tenga acceso al dispositivo puede abrir la copia sin red y ver los favoritos y preferencias locales. La retirada del acceso en el servidor no borra los datos locales. Para retirarlos borra el almacenamiento del sitio o de la app. El sistema puede desalojar la copia si falta espacio. No se contrata almacenamiento externo.
+
+`python3 prepare_offline.py` actualiza las URL versionadas de `dist/index.html` y la primera línea generada de `dist/sw.js`. Ejecútalo tras editar la interfaz antes de probar con un service worker instalado. Los scripts de datos y `npm run deploy` lo ejecutan automáticamente. Al añadir recursos, actualiza la lista explícita de archivos. Si cambias fuentes, actualiza el parámetro `v` en CSS con los primeros diez caracteres del SHA-256. Los recursos sin cambios se reutilizan y la versión anterior se conserva hasta que se instala la nueva.
 
 ## Cálculo de rutas
 

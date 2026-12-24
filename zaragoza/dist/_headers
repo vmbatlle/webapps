@@ -57,3 +57,9 @@
 
 /transit.js
   Cache-Control: private, no-cache
+
+/basemap.js
+  Cache-Control: private, no-cache
+
+/local-map.js
+  Cache-Control: private, no-cache

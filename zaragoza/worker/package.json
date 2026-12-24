@@ -4,6 +4,7 @@
   "type": "module",
   "scripts": {
     "dev": "wrangler dev",
+    "predeploy": "python3 ../prepare_offline.py",
     "deploy": "wrangler deploy",
     "test": "node --test"
   },

@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="es">
+<html lang="es" data-build="feb112f6cc2e7adc">
   <head>
     <meta charset="utf-8" />
     <meta
@@ -9,7 +9,7 @@
     <title>ZaraGo · Movilidad en Zaragoza</title>
     <link
       rel="manifest"
-      href="/manifest.webmanifest"
+      href="manifest.webmanifest?v=5e66354f212c9c29"
       crossorigin="use-credentials"
     />
     <link
@@ -58,8 +58,8 @@
         });
       })();
     </script>
-    <link rel="stylesheet" href="leaflet.css?v=337bfca5ca" />
-    <link rel="stylesheet" href="app.css" />
+    <link rel="stylesheet" href="leaflet.css?v=337bfca5cabd03b3" />
+    <link rel="stylesheet" href="app.css?v=ea93712b6e92da38" />
   </head>
   <body>
     <div id="map"></div>
@@ -75,7 +75,7 @@
             stroke-linejoin="round"
           />
           <circle cx="30" cy="28" r="4" fill="#7cf2cc" /></svg
-        >Zara<span>Go</span>
+        >Zara<span>Go</span><small id="connection" role="status"></small>
       </div>
       <div class="city"><i data-lucide="map-pin"></i>Zaragoza</div>
       <button id="settings" aria-label="Configuración">
@@ -96,6 +96,20 @@
             <option value="dark">Oscuro</option>
           </select></label
         >
+        <fieldset id="offline-options">
+          <legend>Mapa y conexión</legend>
+          <label>Mapa
+            <select id="base-map">
+              <option value="auto">Automático</option>
+              <option value="local">Mapa local</option>
+              <option value="osm">OpenStreetMap (OSM)</option>
+            </select>
+          </label>
+          <small>En automático, el ahorro de datos activa el mapa local. Sin conexión siempre se usa el mapa local.</small>
+          <small id="offline-state" role="status">Preparando la copia local…</small>
+          <label>Ahorro de datos<input id="save-data" type="checkbox" /></label>
+          <small>Consulta llegadas y bicicletas solo al pedirlo. Si eliges OSM, el mapa seguirá usando datos.</small>
+        </fieldset>
         <fieldset id="services">
           <legend>Mostrar en el mapa y las búsquedas</legend>
         </fieldset>
@@ -132,7 +146,10 @@
             Cloudflare gestiona el acceso y recibe datos técnicos como la IP y
             el identificador de acceso. El navegador conserva la sesión, tus
             favoritos, preferencias y si ya activaste la ubicación. Puedes
-            borrarlos en los ajustes del sitio.
+            borrarlos en los ajustes del sitio. El dispositivo guarda una copia de
+            la aplicación, el plano municipal y los recorridos para su uso sin
+            conexión. Cualquiera con acceso a este dispositivo puede abrirla
+            sin red. La copia no incluye la sesión ni las consultas en directo.
           </p>
           <p>
             Con tu permiso se consulta la ubicación mientras la aplicación está
@@ -186,24 +203,44 @@
       </div>
     </aside>
     <div id="toast" role="status"></div>
-    <script src="leaflet.js?v=db49d009c8"></script>
-    <script src="icons.js?v=3411692820"></script>
-    <script src="data.js"></script>
-    <script src="transit.js"></script>
-    <script src="cycleways.js"></script>
-    <script src="streets.js"></script>
-    <script src="cycling.js"></script>
-    <script src="app.js"></script>
+    <script src="leaflet.js?v=db49d009c841f5ca"></script>
+    <script src="icons.js?v=3411692820cb8d47"></script>
+    <script src="data.js?v=c43f4cd68a5c2c06"></script>
+    <script src="transit.js?v=1da7484e0ebcd6cd"></script>
+    <script src="cycleways.js?v=87c2ebc795f84de4"></script>
+    <script src="streets.js?v=699339b8b62eda15"></script>
+    <script src="basemap.js?v=357792d4b0b71039"></script>
+    <script src="local-map.js?v=942af1db713747d3"></script>
+    <script src="cycling.js?v=4b8ea9d5ebd05fbc"></script>
+    <script src="app.js?v=2f776f699ec0f115"></script>
     <script>
-      if ("serviceWorker" in navigator && window.isSecureContext) {
-        window.addEventListener("load", () => {
-          navigator.serviceWorker
-            .register("/sw.js", { updateViaCache: "none" })
-            .catch(() =>
-              console.warn("No se pudo activar el aviso sin conexión."),
-            );
-        });
-      }
+      window.addEventListener("DOMContentLoaded", async () => {
+        const status = document.getElementById("offline-state");
+        try {
+          const sw = navigator.serviceWorker;
+          const ready = async () => {
+            const name = "zarago-offline-" + document.documentElement.dataset.build;
+            if (await caches.match("/", { cacheName: name }))
+              status.textContent = "Disponible sin conexión en este dispositivo.";
+          };
+          sw.addEventListener("controllerchange", ready);
+          await ready();
+          if (document.documentElement.hasAttribute("data-offline")) return;
+          const registration = await sw.register("/sw.js", { updateViaCache: "none" });
+          if (registration.active && !registration.installing &&
+              !(await caches.has("zarago-offline-" + document.documentElement.dataset.build)))
+            await registration.update();
+          const installing = registration.installing;
+          installing?.addEventListener("statechange", () => {
+            if (installing.state === "redundant")
+              status.textContent = "No se pudo actualizar la copia local.";
+          });
+          await sw.ready;
+          await ready();
+        } catch {
+          status.textContent = "No se pudo preparar la copia local en este navegador.";
+        }
+      });
     </script>
   </body>
 </html>

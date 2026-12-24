@@ -1,31 +1,79 @@
-// La navegación debe pasar siempre por Access. No guardar sesiones ni datos de movilidad.
+const bundle = {"version":"feb112f6cc2e7adc","urls":["/leaflet.js?v=db49d009c841f5ca","/icons.js?v=3411692820cb8d47","/data.js?v=c43f4cd68a5c2c06","/cycleways.js?v=87c2ebc795f84de4","/streets.js?v=699339b8b62eda15","/transit.js?v=1da7484e0ebcd6cd","/cycling.js?v=4b8ea9d5ebd05fbc","/basemap.js?v=357792d4b0b71039","/local-map.js?v=942af1db713747d3","/app.js?v=2f776f699ec0f115","/leaflet.css?v=337bfca5cabd03b3","/app.css?v=ea93712b6e92da38","/manifest.webmanifest?v=5e66354f212c9c29","/400.ttf?v=b0ae3e89a7","/600.ttf?v=b79a2ea7a3","/700.ttf?v=2a8e7f713e","/800.ttf?v=b00c1f73dd","/900.ttf?v=77358708aa","/icons/icon-192.png","/icons/icon-512.png","/icons/apple-touch-icon.png","/icons/maskable-512.png"],"fallback":"<!doctype html>\n<html data-offline lang=\"es\" data-build=\"feb112f6cc2e7adc\">\n  <head>\n    <meta charset=\"utf-8\" />\n    <meta\n      name=\"viewport\"\n      content=\"width=device-width, initial-scale=1, viewport-fit=cover\"\n    />\n    <title>ZaraGo · Movilidad en Zaragoza</title>\n    <link\n      rel=\"manifest\"\n      href=\"manifest.webmanifest?v=5e66354f212c9c29\"\n      crossorigin=\"use-credentials\"\n    />\n    <link\n      rel=\"apple-touch-icon\"\n      sizes=\"180x180\"\n      href=\"/icons/apple-touch-icon.png\"\n    />\n    <link\n      rel=\"icon\"\n      type=\"image/png\"\n      sizes=\"192x192\"\n      href=\"/icons/icon-192.png\"\n    />\n    <meta name=\"apple-mobile-web-app-title\" content=\"ZaraGo\" />\n    <meta name=\"apple-mobile-web-app-capable\" content=\"yes\" />\n    <meta name=\"mobile-web-app-capable\" content=\"yes\" />\n    <meta name=\"theme-color\" content=\"#ffffff\" />\n    <script>\n      (() => {\n        const media = matchMedia(\"(prefers-color-scheme: dark)\");\n        let mode = \"system\";\n        try {\n          const saved = localStorage.getItem(\"zarago.theme\");\n          if (saved === \"dark\" || saved === \"light\") mode = saved;\n        } catch {}\n        function apply() {\n          const dark = mode === \"system\" ? media.matches : mode === \"dark\";\n          document.documentElement.dataset.theme = dark ? \"dark\" : \"light\";\n          document.documentElement.dataset.preference = mode;\n          document.querySelector('meta[name=\"theme-color\"]').content = dark\n            ? \"#151f31\"\n            : \"#ffffff\";\n        }\n        apply();\n        media.addEventListener(\"change\", apply);\n        document.addEventListener(\"DOMContentLoaded\", () => {\n          const picker = document.getElementById(\"theme\");\n          picker.value = mode;\n          picker.addEventListener(\"change\", () => {\n            mode = picker.value;\n            apply();\n            try {\n              localStorage.setItem(\"zarago.theme\", mode);\n            } catch {}\n          });\n        });\n      })();\n    </script>\n    <link rel=\"stylesheet\" href=\"leaflet.css?v=337bfca5cabd03b3\" />\n    <link rel=\"stylesheet\" href=\"app.css?v=ea93712b6e92da38\" />\n  </head>\n  <body>\n    <div id=\"map\"></div>\n    <header>\n      <div class=\"brand\">\n        <svg width=\"37\" height=\"37\" viewBox=\"0 0 40 40\">\n          <rect width=\"40\" height=\"40\" rx=\"13\" fill=\"#2059ef\" />\n          <path\n            d=\"M10 12H29L11 28H30\"\n            stroke=\"white\"\n            fill=\"none\"\n            stroke-width=\"5\"\n            stroke-linejoin=\"round\"\n          />\n          <circle cx=\"30\" cy=\"28\" r=\"4\" fill=\"#7cf2cc\" /></svg\n        >Zara<span>Go</span><small id=\"connection\" role=\"status\"></small>\n      </div>\n      <div class=\"city\"><i data-lucide=\"map-pin\"></i>Zaragoza</div>\n      <button id=\"settings\" aria-label=\"Configuración\">\n        <i data-lucide=\"settings\"></i>\n      </button>\n      <dialog id=\"preferences\" aria-labelledby=\"prefs-title\">\n        <form method=\"dialog\">\n          <button aria-label=\"Cerrar configuración\">\n            <i data-lucide=\"x\"></i>\n          </button>\n        </form>\n        <h2 id=\"prefs-title\">Configuración</h2>\n        <label\n          >Tema\n          <select id=\"theme\" aria-label=\"Tema de la aplicación\">\n            <option value=\"system\">Sistema</option>\n            <option value=\"light\">Claro</option>\n            <option value=\"dark\">Oscuro</option>\n          </select></label\n        >\n        <fieldset id=\"offline-options\">\n          <legend>Mapa y conexión</legend>\n          <label>Mapa\n            <select id=\"base-map\">\n              <option value=\"auto\">Automático</option>\n              <option value=\"local\">Mapa local</option>\n              <option value=\"osm\">OpenStreetMap (OSM)</option>\n            </select>\n          </label>\n          <small>En automático, el ahorro de datos activa el mapa local. Sin conexión siempre se usa el mapa local.</small>\n          <small id=\"offline-state\" role=\"status\">Preparando la copia local…</small>\n          <label>Ahorro de datos<input id=\"save-data\" type=\"checkbox\" /></label>\n          <small>Consulta llegadas y bicicletas solo al pedirlo. Si eliges OSM, el mapa seguirá usando datos.</small>\n        </fieldset>\n        <fieldset id=\"services\">\n          <legend>Mostrar en el mapa y las búsquedas</legend>\n        </fieldset>\n        <fieldset>\n          <legend>Ruta en bici</legend>\n          <label\n            >Ruta por defecto\n            <select id=\"default-profile\">\n              <option value=\"shortest\">Más corta</option>\n              <option value=\"safety\">Segura</option>\n            </select>\n          </label>\n          <label\n            >Velocidad media en bici\n            <select id=\"bike-speed\">\n              <option value=\"brouter\" selected>Estimación de BRouter</option>\n              <option value=\"10\">10 km/h</option>\n              <option value=\"12\">12 km/h</option>\n              <option value=\"15\">15 km/h</option>\n              <option value=\"18\">18 km/h</option>\n              <option value=\"20\">20 km/h</option>\n              <option value=\"25\">25 km/h</option>\n            </select>\n          </label>\n        </fieldset>\n        <details>\n          <summary>Aviso legal y privacidad</summary>\n          <p>\n            ZaraGo es una aplicación independiente en beta privada. Los tiempos,\n            la disponibilidad y los itinerarios son orientativos. Respeta la\n            señalización de cada vía.\n          </p>\n          <p>\n            Cloudflare gestiona el acceso y recibe datos técnicos como la IP y\n            el identificador de acceso. El navegador conserva la sesión, tus\n            favoritos, preferencias y si ya activaste la ubicación. Puedes\n            borrarlos en los ajustes del sitio. El dispositivo guarda una copia de\n            la aplicación, el plano municipal y los recorridos para su uso sin\n            conexión. Cualquiera con acceso a este dispositivo puede abrirla\n            sin red. La copia no incluye la sesión ni las consultas en directo.\n          </p>\n          <p>\n            Con tu permiso se consulta la ubicación mientras la aplicación está\n            visible. Puedes revocarlo en el dispositivo. ZaraGo no guarda tus\n            coordenadas. OpenStreetMap recibe las zonas visibles y BRouter\n            recibe los puntos al calcular una ruta.\n          </p>\n          <p>\n            El navegador consulta directamente al Ayuntamiento y a Bizi. Avanza\n            solo se abre al pulsar su enlace. Los proveedores reciben tu\n            dirección IP al conectar.\n          </p>\n          <p>Fuentes y condiciones de uso</p>\n          <a href=\"https://www.zaragoza.es/sede/portal/aviso-legal#condiciones\"\n            >Ayuntamiento de Zaragoza</a\n          >\n          <a href=\"https://www.openstreetmap.org/copyright\"\n            >© OpenStreetMap y colaboradores</a\n          >\n          <a href=\"https://www.cloudflare.com/es-es/privacypolicy/\"\n            >Cloudflare</a\n          >\n          <a href=\"https://www.aepd.es/\"\n            >Agencia Española de Protección de Datos</a\n          >\n        </details>\n      </dialog>\n      <button id=\"fav\" aria-label=\"Favoritos\">\n        <i data-lucide=\"heart\"></i>Favoritos</button\n      ><button id=\"route\" aria-label=\"Ruta en bici\" class=\"primary\">\n        <i data-lucide=\"route\"></i>Ruta en bici\n      </button>\n    </header>\n    <main>\n      <div id=\"top\"></div>\n      <div id=\"sheet-edge\" aria-hidden=\"true\"></div>\n      <section>\n        <button id=\"handle\" aria-label=\"Cambiar tamaño\"></button>\n        <div id=\"title\"></div>\n        <div id=\"list\"></div>\n      </section>\n    </main>\n    <div id=\"cycle-key\" hidden aria-label=\"Red ciclista municipal\"></div>\n    <aside>\n      <button id=\"gps\" aria-label=\"Mi ubicación\">\n        <i data-lucide=\"locate-fixed\"></i>\n      </button>\n      <div>\n        <button onclick=\"map.zoomIn()\" aria-label=\"Acercar\">+</button\n        ><button onclick=\"map.zoomOut()\" aria-label=\"Alejar\">−</button>\n      </div>\n    </aside>\n    <div id=\"toast\" role=\"status\"></div>\n    <script src=\"leaflet.js?v=db49d009c841f5ca\"></script>\n    <script src=\"icons.js?v=3411692820cb8d47\"></script>\n    <script src=\"data.js?v=c43f4cd68a5c2c06\"></script>\n    <script src=\"transit.js?v=1da7484e0ebcd6cd\"></script>\n    <script src=\"cycleways.js?v=87c2ebc795f84de4\"></script>\n    <script src=\"streets.js?v=699339b8b62eda15\"></script>\n    <script src=\"basemap.js?v=357792d4b0b71039\"></script>\n    <script src=\"local-map.js?v=942af1db713747d3\"></script>\n    <script src=\"cycling.js?v=4b8ea9d5ebd05fbc\"></script>\n    <script src=\"app.js?v=2f776f699ec0f115\"></script>\n    <script>\n      window.addEventListener(\"DOMContentLoaded\", async () => {\n        const status = document.getElementById(\"offline-state\");\n        try {\n          const sw = navigator.serviceWorker;\n          const ready = async () => {\n            const name = \"zarago-offline-\" + document.documentElement.dataset.build;\n            if (await caches.match(\"/\", { cacheName: name }))\n              status.textContent = \"Disponible sin conexión en este dispositivo.\";\n          };\n          sw.addEventListener(\"controllerchange\", ready);\n          await ready();\n          if (document.documentElement.hasAttribute(\"data-offline\")) return;\n          const registration = await sw.register(\"/sw.js\", { updateViaCache: \"none\" });\n          if (registration.active && !registration.installing &&\n              !(await caches.has(\"zarago-offline-\" + document.documentElement.dataset.build)))\n            await registration.update();\n          const installing = registration.installing;\n          installing?.addEventListener(\"statechange\", () => {\n            if (installing.state === \"redundant\")\n              status.textContent = \"No se pudo actualizar la copia local.\";\n          });\n          await sw.ready;\n          await ready();\n        } catch {\n          status.textContent = \"No se pudo preparar la copia local en este navegador.\";\n        }\n      });\n    </script>\n  </body>\n</html>\n"};
+// La primera línea se genera con prepare_offline.py.
+const prefix = "zarago-offline-";
+const current = prefix + bundle.version;
+const allowed = new Set(bundle.urls);
+
+async function download(url) {
+  const response = await fetch(url, {
+    credentials: "same-origin",
+    redirect: "error",
+    cache: url.includes("?v=") ? "force-cache" : "no-cache",
+  });
+  const type = response.headers.get("content-type") || "";
+  if (response.status !== 200 || response.redirected ||
+      type.includes("text/html"))
+    throw Error("Respuesta inesperada");
+  const body = await response.arrayBuffer();
+  if (url.includes("?v=")) {
+    const hash = new Uint8Array(await crypto.subtle.digest("SHA-256", body));
+    const hex = Array.from(hash, (n) => n.toString(16).padStart(2, "0")).join("");
+    if (!hex.startsWith(url.split("?v=")[1])) throw Error("Recurso desactualizado");
+  }
+  // Descartar cabeceras de sesión y de la infraestructura.
+  return new Response(body, { headers: { "Content-Type": type } });
+}
+
+self.addEventListener("install", (event) => {
+  event.waitUntil((async () => {
+    const cache = await caches.open(current);
+    const page = new Response(bundle.fallback, {
+      headers: { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store" },
+    });
+    const previous = (await caches.keys()).filter((key) => key.startsWith(prefix));
+    for (const url of bundle.urls) {
+      let response;
+      if (url.includes("?v=")) {
+        for (const key of previous) {
+          response = await caches.match(url, { cacheName: key });
+          if (response) break;
+        }
+      }
+      await cache.put(url, response || await download(url));
+    }
+    await cache.put("/", page);
+    await self.skipWaiting();
+  })());
+});
+
+self.addEventListener("activate", (event) => {
+  event.waitUntil((async () => {
+    for (const key of await caches.keys())
+      if (key.startsWith(prefix) && key !== current) await caches.delete(key);
+    await self.clients.claim();
+  })());
+});
+
+async function navigate(request) {
+  try {
+    // Devolver también redirecciones de Access y errores HTTP sin sustituirlos.
+    return await fetch(request);
+  } catch {
+    const page = await caches.match("/", { cacheName: current });
+    return page || Response.error();
+  }
+}
+
 self.addEventListener("fetch", (event) => {
-  const request = event.request;
-  if (request.mode !== "navigate" || request.method !== "GET") return;
+  const { request } = event;
   const url = new URL(request.url);
-  if (
-    url.origin !== self.location.origin ||
-    !["/", "/index.html"].includes(url.pathname)
-  )
+  if (request.method !== "GET" || url.origin !== self.location.origin) return;
+  if (request.mode === "navigate") {
+    if (url.pathname === "/" || url.pathname === "/index.html")
+      event.respondWith(navigate(request));
     return;
-  event.respondWith(
-    fetch(request).catch(
-      () =>
-        new Response(
-          `<!doctype html><html lang="es"><meta charset="utf-8">
-    <meta name="viewport" content="width=device-width,initial-scale=1">
-    <title>ZaraGo · Sin conexión</title>
-    <style>body{color-scheme:light dark;background:Canvas;color:CanvasText;font:1rem/1.5 system-ui;text-align:center;padding:18vh 1rem}a{display:inline-block;background:#2059ef;color:white;padding:.75rem 1.5rem;border-radius:1rem;text-decoration:none}</style>
-    <h1>ZaraGo</h1><p>Comprueba tu conexión para consultar el mapa y las llegadas.</p>
-    <a href="/">Reintentar</a></html>`,
-          {
-            status: 503,
-            headers: {
-              "Content-Type": "text/html; charset=utf-8",
-              "Cache-Control": "no-store",
-            },
-          },
-        ),
-    ),
-  );
+  }
+  if (allowed.has(url.pathname + url.search))
+    event.respondWith(caches.match(request, { cacheName: current })
+      .then((response) => response || fetch(request)));
 });
