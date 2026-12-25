@@ -74,3 +74,28 @@ test("Ci1 y Ci2 continúan desde cada mitad sin mezclar sus paradas", () => {
   const bus = transit["25"][0];
   assert.equal(routeForStop("25", transit["25"], Object.keys(bus.stops)[0]), bus);
 });
+
+const compareArrivals = runInNewContext(
+  app.slice(app.indexOf("function lineKey("), app.indexOf("function busStyle(")) +
+    app.slice(app.indexOf("const arrivalLines"), app.indexOf("function arrivals(")) +
+    "\ncompareArrivals",
+);
+
+test("Bus ordena por espera y desempata por número de línea", () => {
+  const arrivals = [
+    { linea: "12", tiempo: "2 min." },
+    { linea: "1", tiempo: "12 min." },
+    { linea: "35", tiempo: "En la parada." },
+    { linea: "Ci2", tiempo: "2 minutos" },
+    { linea: "03", tiempo: "2" },
+    { linea: "Ci1", tiempo: "2 min" },
+    { linea: "9", tiempo: "0" },
+  ];
+  assert.deepEqual(arrivals.sort(compareArrivals).map((a) => a.linea),
+    ["9", "35", "03", "12", "Ci1", "Ci2", "1"]);
+});
+
+test("Tranvía ordena minutos numéricos y deja al final las esperas desconocidas", () => {
+  const arrivals = [{ minutos: "10" }, { minutos: "—" }, { minutos: 0 }, { minutos: 3 }];
+  assert.deepEqual(arrivals.sort(compareArrivals).map((a) => a.minutos), [0, 3, "10", "—"]);
+});

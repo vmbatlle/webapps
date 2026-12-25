@@ -1049,6 +1049,18 @@ function showArrivals(p) {
         "</small>");
 }
 
+const arrivalLines = new Intl.Collator("es", { numeric: true, sensitivity: "base" });
+function arrivalMinutes(a) {
+  const time = String(a.minutos ?? a.tiempo ?? "").trim();
+  if (/^(?:en (?:la )?parada|llegando|inminente|ahora)\b/i.test(time)) return 0;
+  const minutes = time.match(/^(?:en\s+)?(\d+)\s*(?:min(?:uto)?s?\.?)?$/i);
+  return minutes ? Number(minutes[1]) : Infinity;
+}
+function compareArrivals(a, b) {
+  return arrivalMinutes(a) - arrivalMinutes(b) ||
+    arrivalLines.compare(lineKey(a.linea), lineKey(b.linea));
+}
+
 function arrivals(p, destinations) {
   return (
     destinations
@@ -1155,7 +1167,7 @@ async function detail(update = false, manual = false) {
         .map((tiempo) => ({ ...a, minutos: null, tiempo }));
     });
     if (!destinations.length) throw new Error("Sin previsiones");
-    predictions = destinations;
+    predictions = destinations.sort(compareArrivals);
     clearTimeout(arrivalExpiry);
     arrivalFailures = 0;
     lastArrivals = Date.now();
