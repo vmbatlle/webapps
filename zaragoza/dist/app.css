@@ -935,10 +935,30 @@ b.bus-line {
   line-height: 1.15;
   font-weight: 800;
 }
-#times h3 {
-  font-size: 15px;
-  margin: 0 0 5px;
+.arrival-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
 }
+.arrival-heading h3 {
+  font-size: 15px;
+  margin: 0;
+}
+#refresh-arrivals {
+  min-width: 44px;
+  min-height: 44px;
+  padding: 8px;
+  color: var(--blue);
+  font-size: 14px;
+}
+#refresh-arrivals span:empty { display: none; }
+#refresh-arrivals:disabled { opacity: .55; }
+.arrival-heading + #times:not(:empty) { margin-top: 0; }
+@media (prefers-reduced-motion: no-preference) {
+  #refresh-arrivals[aria-busy="true"] svg { animation: refresh-spin 1s linear infinite; }
+}
+@keyframes refresh-spin { to { transform: rotate(360deg); } }
 .arrival {
   display: grid;
   align-items: center;

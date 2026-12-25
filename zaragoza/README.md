@@ -1,10 +1,10 @@
 # ZaraGo
 
-Aplicación móvil para consultar el transporte de Zaragoza y planificar rutas en bici. El Worker sirve únicamente `dist/`. El navegador busca en el directorio local, calcula distancias y consulta directamente los servicios externos. Tras una primera apertura con conexión, se puede usar el plano municipal y el directorio sin red.
+Aplicación móvil para consultar el transporte de Zaragoza y planificar rutas en bici. El Worker sirve `dist/` y las llegadas de bus urbano en `/api/bus/{poste}`. El navegador calcula distancias y consulta directamente los demás servicios. Tras una primera apertura con conexión, se puede usar el plano municipal y el directorio sin red.
 
 ## Arranque local
 
-Desde `zaragoza/`, ejecuta `python3 server.py` y abre [localhost:8773](http://localhost:8773). Solo se sirve `dist/` en la interfaz local. Para probar con Wrangler, ejecuta desde `zaragoza/worker/` los comandos `nvm use`, `npm ci` y `npm run dev` y abre [localhost:8787](http://localhost:8787).
+Desde `zaragoza/`, ejecuta `python3 server.py` y abre [localhost:8773](http://localhost:8773). El servidor local sirve `dist/` y reproduce la consulta de autobuses con la biblioteca estándar de Python. Para probar con Wrangler, ejecuta desde `zaragoza/worker/` los comandos `nvm use`, `npm ci` y `npm run dev` y abre [localhost:8787](http://localhost:8787).
 
 ## Procedencia de los datos
 
@@ -27,12 +27,15 @@ Las cuatro primeras fuentes generan `dist/data.js` con filas de tipo, identifica
 
 | Información | Fuente y comportamiento |
 | --- | --- |
-| Próximas llegadas | Ayuntamiento, campo `destinos` del [poste urbano de ejemplo](https://www.zaragoza.es/sede/servicio/urbanismo-infraestructuras/transporte-urbano/poste-autobus/tuzsa-210.json) o del [andén de ejemplo](https://www.zaragoza.es/sede/servicio/urbanismo-infraestructuras/transporte-urbano/parada-tranvia/101.json). Se sustituye el número por el de la ficha abierta. Los postes rurales carecen de previsión. |
+| Bus urbano | ZaraGo consulta [Avanza Web](https://zaragoza.avanzagrupo.com/lineas-y-horarios/), después [Pasobus](https://zaragoza-pasobus.avanzagrupo.com/frm_esquemaparadatime.php?poste=864) y finalmente el [Ayuntamiento](https://www.zaragoza.es/sede/servicio/urbanismo-infraestructuras/transporte-urbano/poste-autobus/tuzsa-864.json). Se usa la primera fuente con previsiones válidas. Las dos primeras dependen de la estructura de páginas públicas y pueden bloquear solicitudes. Los postes rurales carecen de previsión. |
+| Tranvía | Consulta directa al [Ayuntamiento](https://www.zaragoza.es/sede/servicio/urbanismo-infraestructuras/transporte-urbano/parada-tranvia/101.json) por andén. |
 | Bicis y anclajes libres | GBFS v2, [station_status](https://zaragoza.publicbikesystem.net/customer/gbfs/v2/en/station_status), unido por `station_id`. Se comprueba si la estación permite retirar o devolver bicis y se descartan respuestas de más de diez minutos. |
 | Cartografía | Teselas de [OpenStreetMap](https://www.openstreetmap.org/copyright) en `https://tile.openstreetmap.org/{z}/{x}/{y}.png`. El proveedor recibe las zonas visibles. Respeta su [política de uso](https://operations.osmfoundation.org/policies/tiles/). |
 | Trazado, distancia y tiempo estimado | [BRouter](https://brouter.de/brouter) recibe las coordenadas del recorrido, incluidos posibles ajustes de acceso. El tiempo y el porcentaje por tipo de vía se calculan en el dispositivo. |
 
-En el modo normal se solicitan llegadas al abrir una ficha. Cada 45 segundos, con conexión y la página visible, se actualizan las llegadas de la ficha abierta o la disponibilidad de Bizi si la vista la utiliza. Si faltan tiempos, se puede reintentar. En postes urbanos, «Ver en Avanza» abre la [página del poste](https://zaragoza-pasobus.avanzagrupo.com/frm_esquemaparadatime.php?poste=210) solo a petición del usuario. El enlace se oculta al recibir tiempos municipales.
+En el modo normal se solicitan llegadas al abrir una ficha. El botón junto a **Próximas llegadas** permite actualizar la estimación de bus urbano o tranvía. Con conexión y la página visible, la ficha abierta se actualiza cada 30 segundos desde la última consulta. Tras fallos consecutivos, espera 1, 2 y después 4 minutos entre intentos. El botón permite reintentar antes. Si falla una actualización, la ficha señala la hora del último resultado y lo retira a los 45 segundos de recibirlo. En ahorro de datos solo se consulta manualmente. Bizi conserva su intervalo de 45 segundos. Si faltan tiempos, se puede reintentar. En postes urbanos, «Ver en Avanza» abre la [página del poste](https://zaragoza-pasobus.avanzagrupo.com/frm_esquemaparadatime.php?poste=210) solo a petición del usuario. El enlace se oculta al recibir tiempos de cualquier fuente.
+
+El endpoint `GET /api/bus/864` devuelve `source` y `destinos` con línea, destino y tiempo. Ante un fallo total devuelve 503 y una lista vacía. El servidor mantiene las credenciales temporales de la página pública solo durante la consulta. La caché en memoria por instancia conserva hasta 256 postes durante 20 segundos (5 segundos para fallos). Si el formulario de Avanza carece del campo necesario para consultar tiempos, la instancia omite esa fuente durante un minuto para todos los postes y sigue consultando Pasobus y el Ayuntamiento. Las respuestas llevan `no-store` y no se guardan en la copia sin conexión. Mantén sincronizados `worker/src/index.js` y `bus.py`.
 
 ### Filtrar llegadas por línea
 
@@ -83,7 +86,7 @@ El último comando comprueba el empaquetado local sin subir archivos. Revisa tam
 
 Antes de publicar, verifica en la cuenta el plan gratuito, el consumo compartido y que Cloudflare Access proteja **todo** `zarago.vmbatlle.com`, incluidos los recursos estáticos, para una única cuenta autorizada. El comodín `*.zarago.vmbatlle.com` por sí solo no cubre el dominio base. Comprueba también cualquier URL de previsualización habilitada. Tras publicar, prueba el acceso anónimo a la página y a los archivos en una sesión nueva.
 
-Las [solicitudes estáticas](https://developers.cloudflare.com/workers/static-assets/billing-and-limitations/) son gratuitas e ilimitadas. [Workers Free](https://developers.cloudflare.com/workers/platform/limits/) admite 20.000 archivos por versión, hasta 25 MiB por archivo. El límite de 100.000 solicitudes dinámicas diarias por cuenta se restablece a medianoche UTC. ZaraGo sirve archivos estáticos. Si se agotan los límites gratuitos, detén la operación afectada. Si un proveedor externo limita peticiones, la función correspondiente puede quedar sin datos. No hay sustitución por servicios de pago.
+Las [solicitudes estáticas](https://developers.cloudflare.com/workers/static-assets/billing-and-limitations/) son gratuitas e ilimitadas. [Workers Free](https://developers.cloudflare.com/workers/platform/limits/) admite 20.000 archivos por versión, hasta 25 MiB por archivo. El límite de 100.000 solicitudes dinámicas diarias por cuenta se restablece a medianoche UTC. Los archivos estáticos se sirven antes del código del Worker. Cada petición de llegadas urbanas consume una solicitud dinámica, incluso si hay un resultado en memoria. Cada consulta realiza hasta cuatro peticiones externas. Con 30 segundos entre actualizaciones, una ficha visible genera unas 120 solicitudes automáticas por hora. La cuota se comparte con los demás Workers. Al agotarse Workers Free, las consultas pueden fallar y la ficha ofrece el enlace manual. No habilites facturación por uso. Si un proveedor externo limita peticiones, la función correspondiente puede quedar sin datos. No hay sustitución por servicios de pago.
 
 ## Configuración y gestos
 

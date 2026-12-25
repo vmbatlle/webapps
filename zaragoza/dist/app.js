@@ -1027,29 +1027,30 @@ function showArrivals(p) {
     return;
   }
   if (saver.checked && predictions === undefined) {
-    $("times").innerHTML = missing +
-      '<button onclick="detail(true, true)">Consultar llegadas</button>';
+    $("times").innerHTML = missing;
+    return;
+  }
+  if (arrivalFailures && !predictions?.length) {
+    $("times").innerHTML = missing + "<small>No se han podido actualizar las llegadas.</small>";
     return;
   }
   const visible = predictions?.filter(
     (a) => !activeLine || p.t === 1 || lineKey(a.linea) === activeLine,
   );
-  $("times").innerHTML = missing + (visible?.length
-    ? arrivals(p, visible) + (saver.checked
-      ? '<button onclick="detail(true, true)">Actualizar llegadas</button>' : "")
+  const warning = arrivalFailures
+    ? "<small>Sin actualizar · " + new Date(lastArrivals).toLocaleTimeString("es-ES") + "</small>"
+    : "";
+  $("times").innerHTML = missing + warning + (visible?.length
+    ? arrivals(p, visible)
     : predictions === null
       ? "Consultando llegadas…"
-      : '<div class="controls"><small>Sin previsiones' +
+      : "<small>Sin previsiones" +
         (activeLine ? " para la línea " + esc(activeLine) : "") +
-        "</small>" +
-        (p.t || /^\d+$/.test(p.id)
-          ? '<button onclick="detail(true, true)">Consultar llegadas</button>'
-          : "") + "</div>");
+        "</small>");
 }
 
 function arrivals(p, destinations) {
   return (
-    "<h3>Próximas llegadas</h3>" +
     destinations
       .map((a) => {
         const time = String(a.minutos ?? a.tiempo ?? "—").trim();
@@ -1067,9 +1068,26 @@ function arrivals(p, destinations) {
       .join("")
   );
 }
+let arrivalFailures = 0, arrivalExpiry;
+function arrivalInterval() {
+  return 30000 * 2 ** Math.min(arrivalFailures, 3);
+}
+let arrivalTimer, arrivalRequest = 0;
+function scheduleArrivals() {
+  clearTimeout(arrivalTimer);
+  if (mode !== "detail" || !document.getElementById("refresh-arrivals") ||
+      offline || saver.checked || document.hidden) return;
+  arrivalTimer = setTimeout(() => refresh(), Math.max(0, arrivalInterval() - (Date.now() - arrivalRequest)));
+}
+
 async function detail(update = false, manual = false) {
+  clearTimeout(arrivalTimer);
   const p = selected,
     v = ++version;
+  if (!update || offline || (saver.checked && !manual)) {
+    clearTimeout(arrivalExpiry);
+    arrivalFailures = 0;
+  }
   const urban = p.t === 0 && /^\d+$/.test(p.id);
   if (!update) {
     $("list").scrollTop = 0;
@@ -1079,13 +1097,18 @@ async function detail(update = false, manual = false) {
       (p.t > 1
         ? '<div id="capacity">' + capacity(p) + "</div>"
         : '<div id="line-filter" role="group" aria-label="Filtrar por línea"></div>' +
+          (urban || p.t === 1
+            ? '<div class="arrival-heading"><h3>Próximas llegadas</h3>' +
+              '<button id="refresh-arrivals" aria-label="Actualizar llegadas" title="Actualizar llegadas" onclick="refresh(true)">' +
+              icon("refresh-cw") + '<span></span></button></div>'
+            : "") +
           '<div id="times" aria-live="polite"></div>') +
       (urban
-        ? '<a id="avanza" target="_blank" rel="noopener noreferrer" href="https://zaragoza-pasobus.avanzagrupo.com/frm_esquemaparadatime.php?poste=' +
+        ? '<a id="avanza" hidden target="_blank" rel="noopener noreferrer" href="https://zaragoza-pasobus.avanzagrupo.com/frm_esquemaparadatime.php?poste=' +
           p.id +
           '">' +
           icon("external-link") +
-          "Ver en Avanza</a>"
+          'Ver en Avanza</a>'
         : "") +
       '<button class="primary" onclick="plan(selected)">' +
       icon("bike") +
@@ -1100,17 +1123,28 @@ async function detail(update = false, manual = false) {
     if (!update && p.t === 2) refresh();
     return;
   }
+  const button = $("refresh-arrivals");
+  if (button) {
+    button.disabled = offline;
+    button.setAttribute("aria-busy", "false");
+    button.querySelector("span").textContent = saver.checked && !manual ? "Consultar" : "";
+  }
   if (offline || (saver.checked && !manual) || (!urban && p.t === 0)) {
     if (urban) $("avanza").hidden = true;
     predictions = saver.checked && (urban || p.t) ? undefined : [];
     showArrivals(p);
     return;
   }
-  if (manual) predictions = null;
-  if (!update || manual) showArrivals(p);
+  button.disabled = true;
+  button.setAttribute("aria-busy", "true");
+  arrivalRequest = Date.now();
+  if (!predictions?.length) {
+    predictions = null;
+    showArrivals(p);
+  }
   try {
-    const endpoint = p.t ? "parada-tranvia/" : "poste-autobus/tuzsa-";
-    const r = await get(api + endpoint + p.id + ".json");
+    const endpoint = urban ? "/api/bus/" + p.id : api + "parada-tranvia/" + p.id + ".json";
+    const r = await get(endpoint);
     if (v !== version || selected !== p || mode !== "detail") return;
     if (offline || !Array.isArray(r.destinos)) throw new Error("Sin previsiones");
     const destinations = r.destinos.flatMap((a) => {
@@ -1122,14 +1156,21 @@ async function detail(update = false, manual = false) {
     });
     if (!destinations.length) throw new Error("Sin previsiones");
     predictions = destinations;
+    clearTimeout(arrivalExpiry);
+    arrivalFailures = 0;
     lastArrivals = Date.now();
+    arrivalExpiry = setTimeout(expireArrivals, 45000);
     if (urban) $("avanza").hidden = true;
   } catch {
     if (v !== version || selected !== p || mode !== "detail") return;
     if (urban) $("avanza").hidden = offline;
-    predictions = [];
+    arrivalFailures++;
+    if (!predictions?.length || Date.now() - lastArrivals >= 45000) predictions = [];
   }
+  button.disabled = false;
+  button.setAttribute("aria-busy", "false");
   showArrivals(p);
+  scheduleArrivals();
 }
 let loadingBizi = false, lastBizi = 0, lastArrivals = 0;
 async function refresh(manual = false) {
@@ -1140,9 +1181,10 @@ async function refresh(manual = false) {
   }
   if (!manual && (saver.checked || document.hidden)) return;
   if (mode === "detail" && selected.t < 2) {
-    if (manual || !predictions?.length || Date.now() - lastArrivals >= 30000)
-      return detail(true, manual);
-    return;
+    const button = $("refresh-arrivals");
+    if (!button || button.disabled) return;
+    if (manual || Date.now() - arrivalRequest >= arrivalInterval()) return detail(true, manual);
+    return scheduleArrivals();
   }
   if (loadingBizi || hiddenTypes.has(2) ||
       (mode === "detail" ? selected.t !== 2 : ![2, 4].includes(filter)) ||
@@ -2129,15 +2171,18 @@ locateIfGranted();
 refresh();
 setInterval(() => {
   if (document.hidden || offline) return;
-  if (!saver.checked) refresh();
-  else expireLiveData();
+  if (saver.checked) expireLiveData();
+  else if (mode !== "detail" || selected.t > 1) refresh();
 }, 45000);
-function expireLiveData() {
+function expireArrivals() {
   if (mode === "detail" && selected.t < 2 && predictions?.length &&
       Date.now() - lastArrivals >= 45000) {
     predictions = saver.checked ? undefined : [];
     showArrivals(selected);
   }
+}
+function expireLiveData() {
+  expireArrivals();
   if (lastBizi && Date.now() - lastBizi >= 45000) {
     lastBizi = 0;
     status = {};
@@ -2146,7 +2191,8 @@ function expireLiveData() {
   }
 }
 document.addEventListener("visibilitychange", () => {
-  if (!document.hidden) {
+  if (document.hidden) clearTimeout(arrivalTimer);
+  else {
     expireLiveData();
     refresh();
   }

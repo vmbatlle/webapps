@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="es" data-build="242d63ceb1b70347">
+<html lang="es" data-build="54a17116ca0f4d77">
   <head>
     <meta charset="utf-8" />
     <meta
@@ -59,7 +59,7 @@
       })();
     </script>
     <link rel="stylesheet" href="leaflet.css?v=337bfca5cabd03b3" />
-    <link rel="stylesheet" href="app.css?v=081c3c97acb7bc50" />
+    <link rel="stylesheet" href="app.css?v=98bb6bd67072673c" />
   </head>
   <body>
     <div id="map"></div>
@@ -157,9 +157,10 @@
             recibe los puntos al calcular una ruta.
           </p>
           <p>
-            El navegador consulta directamente al Ayuntamiento y a Bizi. Avanza
-            solo se abre al pulsar su enlace. Los proveedores reciben tu
-            dirección IP al conectar.
+            Para las llegadas de bus, ZaraGo envía el número de poste a Avanza
+            y, si hace falta, al Ayuntamiento. El navegador consulta el tranvía
+            y Bizi directamente. Al abrir un enlace externo, el proveedor
+            recibe tu dirección IP.
           </p>
           <p>Fuentes y condiciones de uso</p>
           <p>El plano local se ha elaborado con datos de la jerarquía viaria del Ayuntamiento de Zaragoza (IDEZar).</p>
@@ -215,7 +216,7 @@
     <script src="basemap.js?v=357792d4b0b71039"></script>
     <script src="local-map.js?v=c14ca449e0adce93"></script>
     <script src="cycling.js?v=4b8ea9d5ebd05fbc"></script>
-    <script src="app.js?v=2485cb5e0b2470a2"></script>
+    <script src="app.js?v=75d7548c16525a6b"></script>
     <script>
       window.addEventListener("DOMContentLoaded", async () => {
         const status = document.getElementById("offline-state");
