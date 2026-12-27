@@ -15,7 +15,7 @@ CITY = "https://www.zaragoza.es/sede/servicio/urbanismo-infraestructuras/transpo
 
 # El directorio municipal todavía incluye estos servicios retirados.
 def retired_line(line):
-    return line.strip().upper().lstrip("0") in {"24", "ESP"}
+    return line.strip().upper().lstrip("0") in {"24", "ESP", "TRA"}
 
 
 class NoRedirect(HTTPRedirectHandler):

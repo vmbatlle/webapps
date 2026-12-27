@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="es" data-build="75f0bff41d8ad03d">
+<html lang="es" data-build="e4d58a9c2f66dc83">
   <head>
     <meta charset="utf-8" />
     <meta
@@ -59,7 +59,7 @@
       })();
     </script>
     <link rel="stylesheet" href="leaflet.css?v=337bfca5cabd03b3" />
-    <link rel="stylesheet" href="app.css?v=bbe4fdce8f8fb3c8" />
+    <link rel="stylesheet" href="app.css?v=947b28e754d472c1" />
   </head>
   <body>
     <div id="map"></div>
@@ -75,7 +75,8 @@
             stroke-linejoin="round"
           />
           <circle cx="30" cy="28" r="4" fill="#7cf2cc" /></svg
-        >Zara<span>Go</span><small id="connection" role="status"></small>
+        >Zara<span>Go</span><span class="beta">BETA</span>
+        <small id="connection" role="status"></small>
       </div>
       <div class="city"><i data-lucide="map-pin"></i>Zaragoza</div>
       <button id="settings" aria-label="Configuración">
@@ -83,31 +84,31 @@
       </button>
       <dialog id="preferences" aria-labelledby="prefs-title">
         <form method="dialog">
+          <h2 id="prefs-title">Configuración</h2>
           <button aria-label="Cerrar configuración">
             <i data-lucide="x"></i>
           </button>
         </form>
-        <h2 id="prefs-title">Configuración</h2>
-        <label
-          >Tema
-          <select id="theme" aria-label="Tema de la aplicación">
-            <option value="system">Sistema</option>
-            <option value="light">Claro</option>
-            <option value="dark">Oscuro</option>
-          </select></label
-        >
         <fieldset id="offline-options">
-          <legend>Mapa y conexión</legend>
+          <legend>Apariencia y conexión</legend>
+          <label>Tema
+            <select id="theme" aria-label="Tema de la aplicación">
+              <option value="system">Sistema</option>
+              <option value="light">Claro</option>
+              <option value="dark">Oscuro</option>
+            </select>
+          </label>
           <label>Mapa
-            <select id="base-map">
+            <select id="base-map" aria-describedby="offline-state">
               <option value="auto">Automático</option>
               <option value="local">Mapa local</option>
               <option value="osm">OpenStreetMap (OSM)</option>
             </select>
           </label>
-          <label>Ahorro de datos<input id="save-data" type="checkbox" /></label>
-          <small>Consulta llegadas y bicicletas solo al pedirlo.</small>
           <small id="offline-state" role="status"></small>
+          <label><span>Ahorro de datos
+            <small id="save-data-help">Consulta llegadas y bicicletas solo al pedirlo.</small>
+          </span><input id="save-data" type="checkbox" role="switch" aria-label="Ahorro de datos" aria-describedby="save-data-help" /></label>
         </fieldset>
         <fieldset id="services">
           <legend>Mostrar en el mapa y las búsquedas</legend>
@@ -115,16 +116,16 @@
         <fieldset>
           <legend>Ruta en bici</legend>
           <label
-            >Ruta por defecto
+            >Ruta preferida
             <select id="default-profile">
               <option value="shortest">Más corta</option>
               <option value="safety">Segura</option>
             </select>
           </label>
           <label
-            >Velocidad media en bici
+            >Velocidad media
             <select id="bike-speed">
-              <option value="brouter" selected>Estimación de BRouter</option>
+              <option value="brouter" selected>Auto (BRouter)</option>
               <option value="10">10 km/h</option>
               <option value="12">12 km/h</option>
               <option value="15">15 km/h</option>
@@ -177,6 +178,7 @@
             >Agencia Española de Protección de Datos</a
           >
         </details>
+        <small id="app-version">Versión 0.1.0</small>
       </dialog>
       <button id="fav" aria-label="Favoritos">
         <i data-lucide="heart"></i>Favoritos</button
@@ -212,14 +214,14 @@
     <div id="toast" role="status"></div>
     <script src="leaflet.js?v=db49d009c841f5ca"></script>
     <script src="icons.js?v=3411692820cb8d47"></script>
-    <script src="data.js?v=92ca0aab18d77d2e"></script>
+    <script src="data.js?v=949ba7db8065471e"></script>
     <script src="transit.js?v=4ae90d4240058c54"></script>
     <script src="cycleways.js?v=87c2ebc795f84de4"></script>
     <script src="streets.js?v=699339b8b62eda15"></script>
     <script src="basemap.js?v=357792d4b0b71039"></script>
     <script src="local-map.js?v=c14ca449e0adce93"></script>
     <script src="cycling.js?v=4b8ea9d5ebd05fbc"></script>
-    <script src="app.js?v=2ce1eb3abf214bd5"></script>
+    <script src="app.js?v=ca5d468f38b04f20"></script>
     <script>
       window.addEventListener("DOMContentLoaded", async () => {
         const status = document.getElementById("offline-state");

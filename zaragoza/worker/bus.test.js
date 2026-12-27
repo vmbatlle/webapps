@@ -56,7 +56,7 @@ test("Conserva la primera fuente válida y no inventa tiempos si fallan todas", 
 });
 
 test("Rechaza identificadores y parámetros externos antes de consultar", async () => {
-  for (const path of ["rural-1", "1?url=otro", "-2", "123456", "1/2"]) {
+  for (const path of ["other-1", "1?url=otro", "-2", "123456", "1/2"]) {
     assert.equal(
       (await worker.fetch(new Request("https://example.test/api/bus/" + path)))
         .status,
@@ -74,7 +74,7 @@ test("Rechaza identificadores y parámetros externos antes de consultar", async 
 });
 
 test("Las llegadas excluyen servicios retirados sin afectar a otras líneas", () => {
-  const destinos = ["24", "024", "Esp", "124", "Ci3"].map(
+  const destinos = ["24", "024", "Esp", "TRA", "tra", "124", "Ci3"].map(
     (linea) => ({ linea, destino: "Centro", tiempo: "3 min" }),
   );
   assert.deepEqual(municipal({ destinos }).map((row) => row.linea), ["124", "Ci3"]);

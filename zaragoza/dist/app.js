@@ -234,7 +234,8 @@ let sortedFrom,
   pin,
   keepNetwork = false;
 const reference = () => pin?.pos || ref;
-let hiddenTypes = new Set(JSON.parse(localStorage.zaraHidden || "[]"));
+const hiddenTypes = new Set(JSON.parse(localStorage.zaraHidden || "[]")
+  .map(value => value === "urban" ? 0 : value).filter(Number.isInteger));
 $("settings").onclick = () => $("preferences").showModal();
 const bikeSpeed = $("bike-speed");
 const savedSpeed = localStorage.getItem("zarago.bikeSpeed");
@@ -255,9 +256,12 @@ defaultProfile.onchange = () => {
 };
 types.slice(0, 4).forEach((label, t) => {
   const row = document.createElement("label");
-  row.textContent = label;
+  row.innerHTML = icon(icons[t]);
+  row.style.setProperty("--service-color", colors[t]);
+  row.append(label);
   const box = document.createElement("input");
   box.type = "checkbox";
+  box.setAttribute("role", "switch");
   box.checked = !hiddenTypes.has(t);
   box.onchange = () => {
     if (box.checked) hiddenTypes.delete(t);
@@ -1119,21 +1123,16 @@ function showBusLines() {
     heading("Líneas de bus");
     const keys = [...busLines.keys()].sort(lineOrder.compare);
     list.innerHTML = "";
-    for (const available of [true, false]) {
-      const group = keys.filter((key) => !!routesFor(key)?.length === available);
-      if (!group.length) continue;
-      if (!available) list.insertAdjacentHTML("beforeend", "<h3>Solo paradas · sin trazado</h3>");
-      const grid = document.createElement("div");
-      grid.className = "bus-grid";
-      for (const key of group) {
-        const button = document.createElement("button");
-        button.setAttribute("aria-label", "Línea " + lineLabel(key));
-        button.innerHTML = busBadge(key);
-        button.onclick = () => browseBus(key);
-        grid.append(button);
-      }
-      list.append(grid);
+    const grid = document.createElement("div");
+    grid.className = "bus-grid";
+    for (const key of keys) {
+      const button = document.createElement("button");
+      button.setAttribute("aria-label", "Línea " + lineLabel(key));
+      button.innerHTML = busBadge(key);
+      button.onclick = () => browseBus(key);
+      grid.append(button);
     }
+    list.append(grid);
     return;
   }
   const routes = busDirections(line, routesFor(line));

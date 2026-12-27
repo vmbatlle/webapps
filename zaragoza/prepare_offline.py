@@ -1,10 +1,19 @@
 """Versiona los recursos locales que usa la aplicación sin conexión."""
+import argparse
+import subprocess
 import hashlib
 import json
 from pathlib import Path
 import re
 
 DIST = Path(__file__).resolve().parent / "dist"
+
+
+def release_version():
+    version = (DIST.parent / "VERSION").read_text(encoding="utf-8").strip()
+    if not re.fullmatch(r"(?:0|[1-9][0-9]*)(?:[.](?:0|[1-9][0-9]*)){2}", version):
+        raise ValueError("VERSION debe usar el formato X.Y.Z")
+    return version
 
 
 def offline_files(dist, pending):
@@ -20,6 +29,10 @@ def offline_files(dist, pending):
              "transit.js", "cycling.js", "basemap.js", "local-map.js", "app.js", "leaflet.css",
              "app.css", "manifest.webmanifest")
     html = re.sub(r' data-build="\w+"', "", content("index.html").decode())
+    html, count = re.subn(r'(<small id="app-version">)[^<]*(</small>)',
+                          rf"\g<1>Versión {release_version()}\g<2>", html)
+    if count != 1:
+        raise ValueError("Falta la versión en Configuración")
     urls = []
     for name in names:
         url = name + "?v=" + digest(name)
@@ -49,8 +62,26 @@ def offline_files(dist, pending):
             dist / "sw.js": f"const bundle = {manifest};\n{script}".encode()}
 
 
+def tag_release():
+    def git(*args):
+        return subprocess.check_output(["git", *args], cwd=DIST.parent, text=True).strip()
+
+    if git("status", "--porcelain", "--", "."):
+        raise SystemExit("Hay cambios en ZaraGo pendientes de commit.")
+    if any(path.read_bytes() != data for path, data in offline_files(DIST, {}).items()):
+        raise SystemExit("Actualiza la copia local antes de etiquetar.")
+    tag = "zarago-v" + release_version()
+    git("tag", "-a", tag, "-m", "ZaraGo " + release_version(), "HEAD")
+    print("Etiqueta local creada:", tag)
+
+
 if __name__ == "__main__":
-    for target, data in offline_files(DIST, {}).items():
-        if target.read_bytes() != data:
-            target.write_bytes(data)
-            print(target.name, "actualizado")
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--tag", action="store_true", help="Etiquetar el commit actual de ZaraGo")
+    if parser.parse_args().tag:
+        tag_release()
+    else:
+        for target, data in offline_files(DIST, {}).items():
+            if target.read_bytes() != data:
+                target.write_bytes(data)
+                print(target.name, "actualizado")

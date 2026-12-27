@@ -66,8 +66,7 @@ def point(kind, row):
             info = row.get("plazas")
             if info is not None and (type(info) is not int or info < 0):
                 raise ValueError("Capacidad inválida")
-    pattern = r"(?:rural-)?[0-9]+" if kind == 0 else r"[0-9]+"
-    if not name or not re.fullmatch(pattern, code) or not (41 < lat < 42 and -2 < lon < 0):
+    if not name or not re.fullmatch(r"[0-9]+", code) or not (41 < lat < 42 and -2 < lon < 0):
         raise ValueError(f"Punto inválido del grupo {kind}, id {code!r}")
     return [kind, code, name, round(lat, 6), round(lon, 6), info]
 
@@ -75,14 +74,12 @@ def point(kind, row):
 def bus_rows(rows, stop_layer):
     # El directorio conserva postes antiguos junto a los que siguen en servicio.
     registered = {str(f["properties"]["cod_poste"]) for f in features(stop_layer)}
-    rows = list(rows)
     urban = [row for row in rows if str(row["id"]).startswith("tuzsa-")]
     if urban and not any(row.get("gtfsId") for row in urban):
         raise ValueError("El directorio urbano ha dejado de indicar identificadores GTFS")
-    for row in rows:
+    for row in urban:
         code = str(row["id"])
-        if (code.startswith("tuzsa-") and not row.get("gtfsId")
-                and code.removeprefix("tuzsa-") not in registered):
+        if not row.get("gtfsId") and code.removeprefix("tuzsa-") not in registered:
             print("Poste sin GTFS ni registro en IDEZar, omitido:", code)
             continue
         yield row
@@ -90,6 +87,8 @@ def bus_rows(rows, stop_layer):
 
 def active_points(points):
     for item in points:
+        if item[0] == 0 and not item[1].isdigit():
+            continue
         if item[0] == 0 and item[5]:
             lines = [line.strip() for line in item[5].split(",") if line.strip()]
             active = [line for line in lines if not retired_line(line)]

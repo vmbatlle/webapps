@@ -5,7 +5,7 @@ import bus
 
 class BusTests(unittest.TestCase):
     def test_retired_services(self):
-        for line in ("24", "024", "esp"):
+        for line in ("24", "024", "esp", "TRA", "tra"):
             self.assertEqual(list(bus.arrival(line, "Centro", "2 min")), [])
 
     def test_avanza(self):

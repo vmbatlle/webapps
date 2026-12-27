@@ -4,7 +4,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest.mock import Mock, patch
 
-from prepare import active_points, STOPS, bus_rows, BIZI, RACKS, WFS_URL, build_cycleways, build_points, municipal, refresh
+from prepare import active_points, BUS, STOPS, bus_rows, BIZI, RACKS, WFS_URL, build_cycleways, build_points, municipal, refresh
 
 
 def row(code, lon=-0.9):
@@ -16,6 +16,8 @@ def page(*rows, total=2):
 
 
 def source(url):
+    if url.startswith(BUS):
+        return page(dict(row("tuzsa-1"), gtfsId="1"), row("tuzsa-2"))
     if url == STOPS:
         return {"totalFeatures": 1, "features": [{"properties": {"cod_poste": 2}}]}
     if url == BIZI:
@@ -46,9 +48,9 @@ class PrepareTests(unittest.TestCase):
 
     def test_bus_requires_service_evidence_only_for_urban_stops(self):
         rows = [dict(row("tuzsa-1"), gtfsId="123"), row("tuzsa-2"),
-                row("tuzsa-3"), row("rural-3")]
+                row("tuzsa-3"), dict(row("other-3"), gtfsId="3")]
         self.assertEqual([x["id"] for x in bus_rows(rows, source(STOPS))],
-                         ["tuzsa-1", "tuzsa-2", "rural-3"])
+                         ["tuzsa-1", "tuzsa-2"])
         with self.assertRaisesRegex(ValueError, "GTFS"):
             list(bus_rows(rows[1:], source(STOPS)))
 
@@ -56,8 +58,12 @@ class PrepareTests(unittest.TestCase):
         def stop(lines):
             return [0, "1", "Centro", 41.65, -0.88, lines]
 
-        data = [stop("ESP"), stop("24, ESP"), stop("Ci1, 024, esp, 35"), stop("124"), stop("")]
+        data = [stop("ESP"), stop("TRA"), stop("24, ESP"), stop("Ci1, 024, esp, tra, 35"), stop("124"), stop("")]
         self.assertEqual(list(active_points(data)), [stop("Ci1, 35"), stop("124"), stop("")])
+
+    def test_only_numeric_bus_ids_survive_refresh(self):
+        stop = [0, "other-1", "Centro", 41.65, -0.88, "35"]
+        self.assertEqual(list(active_points([stop])), [])
 
     def test_invalid_location(self):
         with self.assertRaises(ValueError):

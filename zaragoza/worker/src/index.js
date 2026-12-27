@@ -15,7 +15,7 @@ function arrival(line, destination, time) {
     destino = text(destination),
     tiempo = text(time);
   if (
-    /^0*(?:24|ESP)$/i.test(linea) ||
+    /^0*(?:24|ESP|TRA)$/i.test(linea) ||
     !/^[\da-z]{1,10}$/i.test(linea) ||
     !destino ||
     destino.length > 150 ||

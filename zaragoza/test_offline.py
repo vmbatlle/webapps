@@ -1,6 +1,7 @@
 """Verifica que los datos y la interfaz se actualizan como una sola versión."""
 import json
 import unittest
+from unittest.mock import patch
 
 from prepare_cycleways import build_basemap, build_streets, street_label
 from prepare_offline import DIST, offline_files
@@ -17,6 +18,12 @@ class OfflineTests(unittest.TestCase):
         for url in bundle["urls"]:
             self.assertTrue(url.startswith("/") and not url.startswith("//"))
             self.assertTrue((DIST / url[1:].split("?")[0]).is_file())
+
+    def test_version_updates_settings_and_offline_copy(self):
+        with patch("prepare_offline.release_version", return_value="12.34.56"):
+            files = offline_files(DIST, {})
+        for data in files.values():
+            self.assertIn("Versión 12.34.56", data.decode())
 
     def test_new_data_changes_page_and_offline_version_without_writing(self):
         files = offline_files(DIST, {DIST / "data.js": b"const points = [];"})

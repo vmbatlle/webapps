@@ -12,7 +12,7 @@ Desde `zaragoza/`, ejecuta `python3 server.py` y abre [localhost:8773](http://lo
 
 | Información | Fuente original | Transformación |
 | --- | --- | --- |
-| Postes de autobús urbanos y rurales | Ayuntamiento de Zaragoza, [catálogo 335](https://www.zaragoza.es/web/espacio-de-datos/servicio/catalogo/335) y [JSON de postes](https://www.zaragoza.es/sede/servicio/urbanismo-infraestructuras/transporte-urbano/poste-autobus.json?rows=500&start=0) | Identificador, coordenadas, nombre y líneas extraídas de `title`. Se retira el prefijo urbano `tuzsa-`. |
+| Postes de autobús urbanos | Ayuntamiento de Zaragoza, [catálogo 335](https://www.zaragoza.es/web/espacio-de-datos/servicio/catalogo/335) y [JSON de postes](https://www.zaragoza.es/sede/servicio/urbanismo-infraestructuras/transporte-urbano/poste-autobus.json?rows=500&start=0) | Identificador, coordenadas, nombre y líneas extraídas de `title`. Se retira el prefijo urbano `tuzsa-`. |
 | Paradas de tranvía | Ayuntamiento, [JSON de paradas](https://www.zaragoza.es/sede/servicio/urbanismo-infraestructuras/transporte-urbano/parada-tranvia.json?rows=500&start=0) | Nombre y posición por andén. El primer destino disponible sirve de orientación y puede faltar. |
 | Estaciones Bizi | GBFS v2 de Bizi, [station_information](https://zaragoza.publicbikesystem.net/customer/gbfs/v2/en/station_information) | `station_id`, nombre sin número inicial, dirección para búsquedas y posición. |
 | Aparcabicis | Ayuntamiento, [JSON de aparcamientos](https://www.zaragoza.es/sede/servicio/urbanismo-infraestructuras/equipamiento/aparcamiento-bicicleta.json?rows=500&start=0) | `plazas` indica capacidad total. Se conserva cada ubicación de un mismo identificador y la última ficha si se repite en el mismo sitio. |
@@ -27,7 +27,7 @@ Las cuatro primeras fuentes generan `dist/data.js` con filas de tipo, identifica
 
 | Información | Fuente y comportamiento |
 | --- | --- |
-| Bus urbano | ZaraGo consulta [Avanza Web](https://zaragoza.avanzagrupo.com/lineas-y-horarios/), después [Pasobus](https://zaragoza-pasobus.avanzagrupo.com/frm_esquemaparadatime.php?poste=864) y finalmente el [Ayuntamiento](https://www.zaragoza.es/sede/servicio/urbanismo-infraestructuras/transporte-urbano/poste-autobus/tuzsa-864.json). Se usa la primera fuente con previsiones válidas. Las dos primeras dependen de la estructura de páginas públicas y pueden bloquear solicitudes. Los postes rurales carecen de previsión. |
+| Bus urbano | ZaraGo consulta [Avanza Web](https://zaragoza.avanzagrupo.com/lineas-y-horarios/), después [Pasobus](https://zaragoza-pasobus.avanzagrupo.com/frm_esquemaparadatime.php?poste=864) y finalmente el [Ayuntamiento](https://www.zaragoza.es/sede/servicio/urbanismo-infraestructuras/transporte-urbano/poste-autobus/tuzsa-864.json). Se usa la primera fuente con previsiones válidas. Las dos primeras dependen de la estructura de páginas públicas y pueden bloquear solicitudes. |
 | Tranvía | Consulta directa al [Ayuntamiento](https://www.zaragoza.es/sede/servicio/urbanismo-infraestructuras/transporte-urbano/parada-tranvia/101.json) por andén. |
 | Bicis y anclajes libres | GBFS v2, [station_status](https://zaragoza.publicbikesystem.net/customer/gbfs/v2/en/station_status), unido por `station_id`. Se comprueba si la estación permite retirar o devolver bicis y se descartan respuestas de más de diez minutos. |
 | Cartografía | Teselas de [OpenStreetMap](https://www.openstreetmap.org/copyright) en `https://tile.openstreetmap.org/{z}/{x}/{y}.png`. El proveedor recibe las zonas visibles. Respeta su [política de uso](https://operations.osmfoundation.org/policies/tiles/). |
@@ -39,13 +39,13 @@ El endpoint `GET /api/bus/864` devuelve `source` y `destinos` con línea, destin
 
 ### Filtrar llegadas por línea
 
-En **Bus**, pulsa **Líneas** en la cabecera de **Bus cerca** o el botón de lista encima de la ubicación. Ambos funcionan sin conexión. Elige una para ver sus paradas en orden y cambiar de sentido por destino. Los nombres de las cabeceras se conservan en `dist/app.js` a partir de [Líneas y horarios de Avanza](https://zaragoza.avanzagrupo.com/lineas-y-horarios/). Al actualizar los recorridos revisa los postes de salida y las variantes de la 34. Se excluyen la 24 y la lanzadera ESP de los recorridos, las llegadas y el directorio. Se mantienen los postes compartidos con otros servicios. Las circulares muestran una vuelta completa con flechas. El mapa mantiene el encuadre hasta que pulses el botón de ampliar el recorrido. Al cerrar una parada vuelves a la misma posición de la lista. Las líneas sin trazado muestran los postes conocidos en orden alfabético.
+En **Bus**, pulsa **Líneas** en la cabecera de **Bus cerca** o el botón de lista encima de la ubicación. Ambos funcionan sin conexión. Elige una para ver sus paradas en orden y cambiar de sentido por destino. Los nombres de las cabeceras se conservan en `dist/app.js` a partir de [Líneas y horarios de Avanza](https://zaragoza.avanzagrupo.com/lineas-y-horarios/). Al actualizar los recorridos revisa los postes de salida y las variantes de la 34. Se excluyen las líneas 24, ESP y TRA de los recorridos, las llegadas y el directorio. Se mantienen los postes compartidos con otros servicios. Las circulares muestran una vuelta completa con flechas. El mapa mantiene el encuadre hasta que pulses el botón de ampliar el recorrido. Al cerrar una parada vuelves a la misma posición de la lista. Las líneas sin trazado muestran los postes conocidos en orden alfabético.
 
 Pulsa el distintivo de una línea en la ficha para ver solo sus llegadas y las paradas del sentido seleccionado. El tramo ya recorrido se muestra translúcido. Toca otra parada del recorrido para cambiar el punto de referencia o vuelve a pulsar la línea para quitar el filtro.
 
 En Ci1 y Ci2 se unen los dos tramos de la misma línea para mostrar la vuelta completa. Las flechas indican el sentido de circulación. Solo se atenúa el recorrido entre la cabecera anterior y la parada elegida.
 
-Los trazados de `transit.js` se generan localmente con las capas de IDEZar `MU3_lineas_bus`, `MU3_paradas_BUS` y [MU3_lineas_tranvia](https://zaragoza.es/web/espacio-de-datos/servicio/catalogo/4007) y las [fichas municipales de líneas](https://zaragoza.es/web/espacio-de-datos/servicio/catalogo/335). Antes de proyectar las paradas sobre el trazado, se excluyen los postes urbanos que carecen tanto de `gtfsId` en el directorio como de registro en `MU3_paradas_BUS`. Los rurales se conservan. Si desaparece el campo GTFS de todo el directorio urbano, se cancela la actualización. Si falta la asignación del poste, se usa el recorrido más cercano de la línea anunciada a un máximo de 20 m. No se incluyen desvíos en directo. Cuando no hay recorrido asociado, la ficha permite filtrar igualmente y avisa de la falta de trazado. El filtro no solicita datos adicionales.
+Los trazados de `transit.js` se generan localmente con las capas de IDEZar `MU3_lineas_bus`, `MU3_paradas_BUS` y [MU3_lineas_tranvia](https://zaragoza.es/web/espacio-de-datos/servicio/catalogo/4007) y las [fichas municipales de líneas](https://zaragoza.es/web/espacio-de-datos/servicio/catalogo/335). Antes de proyectar las paradas sobre el trazado, se excluyen los postes urbanos que carecen tanto de `gtfsId` en el directorio como de registro en `MU3_paradas_BUS`. Si desaparece el campo GTFS de todo el directorio urbano, se cancela la actualización. Si falta la asignación del poste, se usa el recorrido más cercano de la línea anunciada a un máximo de 20 m. No se incluyen desvíos en directo. Cuando no hay recorrido asociado, la ficha permite filtrar igualmente y avisa de la falta de trazado. El filtro no solicita datos adicionales.
 
 ## Actualización del directorio, los recorridos y la red ciclista
 
@@ -66,7 +66,7 @@ Al actualizar el directorio se regeneran los recorridos con los nuevos postes y 
 
 Combina `--check` con cualquier modalidad. Para aplicar el GeoJSON local de IDEZar en EPSG:4326, omite `--check`. Una comparación correcta devuelve éxito aunque detecte diferencias. Revisa los recuentos y vuelve a comprobar después de actualizar.
 
-La copia verificada el 27 de diciembre de 2026 contiene 1.243 postes, 50 andenes, 276 estaciones Bizi y 2.156 aparcabicis. La red contiene 978 polilíneas en calzada, 884 en acera, 70 sendas y 123 tramos calmados. Son referencias para detectar anomalías, no límites del script.
+La copia verificada el 27 de diciembre de 2026 contiene 950 postes urbanos, 50 andenes, 276 estaciones Bizi y 2.156 aparcabicis. La red contiene 978 polilíneas en calzada, 884 en acera, 70 sendas y 123 tramos calmados. Son referencias para detectar anomalías, no límites del script.
 
 Si cambia una fuente, revisa las URL y los campos en `prepare.py` y `prepare_transit.py` o la capa WFS y `TYPES` en `prepare_cycleways.py`. La paginación sigue `totalCount` y avanza según las filas recibidas. El servicio de aparcabicis puede repetir el desplazamiento cero. Se comprueba también el contenido de cada página. Si falla la descarga o validación, se conservan las copias anteriores. Cada archivo se sustituye por separado una vez preparado el conjunto.
 
@@ -132,6 +132,14 @@ Abre ZaraGo con conexión **desde el icono instalado** y espera a que Configurac
 La navegación en línea pasa por Cloudflare Access. El service worker devuelve las redirecciones y los errores HTTP sin sustituirlos. Si la red falla al abrir `/` o `/index.html`, sirve la interfaz estática generada durante la preparación. La copia contiene únicamente archivos de la aplicación y datos públicos. No almacena respuestas de autenticación, cookies, coordenadas personales, consultas de transporte ni rutas calculadas. Las peticiones en directo usan `no-store`.
 
 Quien tenga acceso al dispositivo puede abrir la copia sin red y ver los favoritos y preferencias locales. La retirada del acceso en el servidor no borra los datos locales. Para retirarlos borra el almacenamiento del sitio o de la app. El sistema puede desalojar la copia si falta espacio. No se contrata almacenamiento externo.
+
+### Versiones de ZaraGo
+
+El archivo `VERSION` define el número que aparece al final de Configuración, también sin conexión. Usa `X.Y.Z` y aumenta el último número para correcciones, el segundo para funciones nuevas y el primero para cambios incompatibles.
+
+1. Edita `VERSION` y ejecuta `python3 prepare_offline.py` desde `zaragoza/`.
+2. Revisa los cambios, ejecuta `python3 -m unittest` y haz el commit de la entrega.
+3. Ejecuta `python3 prepare_offline.py --tag`. Crea una etiqueta anotada local como `zarago-v0.1.0` sobre el commit actual. Comprueba que no quedan cambios pendientes en ZaraGo y que la copia local está actualizada. No reemplaza etiquetas existentes ni las publica.
 
 `python3 prepare_offline.py` actualiza las URL versionadas de `dist/index.html` y la primera línea generada de `dist/sw.js`. Ejecútalo tras editar la interfaz antes de probar con un service worker instalado. Los scripts de datos y `npm run deploy` lo ejecutan automáticamente. Al añadir recursos, actualiza la lista explícita de archivos. Si cambias fuentes, actualiza el parámetro `v` en CSS con los primeros diez caracteres del SHA-256. Los recursos sin cambios se reutilizan y la versión anterior se conserva hasta que se instala la nueva.
 

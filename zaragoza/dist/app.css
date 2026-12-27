@@ -91,6 +91,16 @@ header {
   font-size: 27px;
   letter-spacing: -1.4px;
 }
+.brand .beta {
+  margin-left: 6px;
+  padding: 3px 5px;
+  border-radius: 6px;
+  background: var(--raised, #e8efff);
+  font-size: 10px;
+  line-height: 1.2;
+  letter-spacing: .5px;
+  font-weight: 800;
+}
 .brand svg {
   width: 37px;
   height: 37px;
@@ -583,7 +593,7 @@ b.bus-line {
   font-variant-numeric: tabular-nums;
 }
 
-@media (max-width: 370px) {
+@media (max-width: 415px) {
   header {
     gap: 1px;
     padding: 0 7px;
@@ -1037,70 +1047,164 @@ header > :not(dialog),
   padding: 10px;
 }
 #preferences {
-  padding: 22px;
+  --prefs-bg: #f3f6fb;
+  --divider: var(--edge, #e4e9f2);
+  padding: 0 16px 16px;
   border: none;
   border-radius: 22px;
-  width: min(92vw, 390px);
-  max-height: 80dvh;
+  width: min(94vw, 450px);
+  max-height: 90dvh;
   color: inherit;
-  background: white;
+  background: var(--prefs-bg);
   box-shadow: var(--shadow);
   overscroll-behavior: contain;
+  scroll-padding-top: 70px;
+}
+[data-theme="dark"] #preferences {
+  --prefs-bg: #0e1726;
 }
 #preferences::backdrop {
-  background: #0d183d70;
+  background: #0d183d80;
 }
 #preferences form {
-  float: right;
-}
-#preferences h2 {
-  margin: 6px 0 18px;
-}
-#preferences label {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  background: var(--prefs-bg);
   display: flex;
   align-items: center;
   justify-content: space-between;
-  min-height: 46px;
+  padding: 12px 0 8px 4px;
+}
+#preferences form button {
+  border-radius: 50%;
+}
+#preferences h2 {
+  margin: 0;
+  font-size: 23px;
+  letter-spacing: -.6px;
+}
+#preferences fieldset, #preferences details {
+  background: var(--surface, white);
+  border: 1px solid var(--divider);
+  border-radius: 16px;
+  padding: 0 14px;
+  margin: 0 0 16px;
+  min-width: 0;
+  font-size: 15px;
+}
+#preferences legend {
+  float: left;
+  width: 100%;
+  padding: 13px 0 5px;
+  color: var(--blue);
+  font-size: 14px;
+  font-weight: 700;
+}
+#preferences label {
+  clear: both;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  min-height: 50px;
+  padding: 3px 0;
+  font-weight: 600;
+  cursor: pointer;
+}
+#preferences label + label, #offline-state + label {
+  border-top: 1px solid var(--divider);
 }
 #preferences select {
   font: inherit;
+  font-weight: 400;
   background: transparent;
-  color: inherit;
-  padding: 6px;
-  border-radius: 9px;
-}
-#preferences fieldset {
+  color: var(--muted, #485b76);
+  text-align: right;
+  min-height: 44px;
+  padding: 0 2px;
   border: 0;
-  border-block: 1px solid #8895a744;
-  margin: 20px 0;
-  padding: 8px 0;
-}
-#preferences legend {
-  font-size: 14px;
-  font-weight: 600;
+  cursor: pointer;
 }
 #preferences input {
-  accent-color: var(--blue);
-  width: 22px;
-  height: 22px;
+  appearance: none;
+  flex: none;
+  width: 44px;
+  height: 26px;
+  margin: 0 0 0 auto;
+  padding: 3px;
+  border-radius: 20px;
+  background: #77859b;
+  cursor: pointer;
+}
+#preferences input::before {
+  content: "";
+  display: block;
+  background: white;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  box-shadow: 0 1px 3px #14213a40;
+}
+#preferences input:checked {
+  background: #2059ef;
+}
+#preferences input:checked::before {
+  transform: translateX(18px);
+}
+#preferences :focus-visible {
+  outline: 2px solid var(--blue);
+  outline-offset: 2px;
+}
+#services label svg {
+  color: var(--service-color);
+  background: color-mix(in srgb, currentColor 11%, transparent);
+  padding: 5px;
+  width: 30px;
+  height: 30px;
+  border-radius: 9px;
+}
+[data-theme="dark"] #services label svg {
+  color: color-mix(in srgb, var(--service-color) 50%, white);
+}
+#preferences details {
+  margin: 0;
+  line-height: 1.5;
+}
+#app-version {
+  display: block;
+  margin: 16px 0 2px;
+  text-align: center;
+  font-size: 13px;
+  color: var(--muted, #52627a);
+  font-variant-numeric: tabular-nums;
 }
 #preferences summary {
   cursor: pointer;
+  padding: 14px 0;
   font-weight: 600;
-}
-#preferences details {
-  line-height: 1.5;
-  font-size: 15px;
 }
 #preferences a {
   display: block;
   background: none;
-  padding: 6px 0;
+  padding: 10px 0;
   color: var(--blue);
   text-decoration: underline;
 }
-[data-theme="dark"] #preferences {
-  background: #19243a;
+@media (max-width: 370px) {
+  #preferences {
+    padding: 0 10px 10px;
+  }
+  #preferences fieldset {
+    padding: 0 10px;
+  }
+  #preferences label {
+    flex-wrap: wrap;
+    gap: 0 6px;
+  }
+  #preferences select {
+    margin-left: auto;
+  }
 }
 .dot.stale {
   background: #8993a5;
@@ -1142,7 +1246,7 @@ header:has(dialog[open]) {
   background: #00775b;
   color: white;
 }
-@media (max-width: 350px) {
+@media (max-width: 356px) {
   #route.active {
     font-size: 13px;
     white-space: nowrap;
@@ -1175,9 +1279,6 @@ main section[hidden] {
     display: block;
     bottom: calc(34px + env(safe-area-inset-bottom, 0px));
   }
-}
-#preferences label:has(#default-profile) {
-  gap: 12px;
 }
 .switch-route {
   margin-top: 8px;
@@ -1332,9 +1433,23 @@ main section[hidden] {
 #offline-options #offline-state:empty {
   display: none;
 }
+#offline-state + label {
+  padding: 12px 0;
+  flex-wrap: nowrap;
+}
+#save-data-help {
+  font-weight: 400;
+  color: var(--muted, #52627a);
+  margin-top: 3px;
+}
 #offline-state {
+  margin: -4px 0 12px;
+  color: var(--muted, #52627a);
+}
+#offline-state::before {
+  content: "✓ ";
   color: var(--blue);
-  font-weight: 600;
+  font-weight: 800;
 }
 
 .rack-options {
