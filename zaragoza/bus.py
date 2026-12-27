@@ -13,6 +13,11 @@ PASOBUS = "https://zaragoza-pasobus.avanzagrupo.com/frm_esquemaparadatime.php?po
 CITY = "https://www.zaragoza.es/sede/servicio/urbanismo-infraestructuras/transporte-urbano/poste-autobus/tuzsa-"
 
 
+# El directorio municipal todavía incluye estos servicios retirados.
+def retired_line(line):
+    return line.strip().upper().lstrip("0") in {"24", "ESP"}
+
+
 class NoRedirect(HTTPRedirectHandler):
     def redirect_request(self, *args):
         return None
@@ -23,6 +28,8 @@ def arrival(line, destination, time):
         return " ".join(str(value).split()) if type(value) in (str, int, float) else ""
 
     line, destination, time = map(clean, (line, destination, time))
+    if retired_line(line):
+        return
     if (re.fullmatch(r"[a-zA-Z0-9]{1,10}", line) and 0 < len(destination) <= 150
             and 0 < len(time) <= 60 and not re.match(
                 r"^([-–—]+|null|n/?a|sin |no hay|no disponible)", time, re.I)):

@@ -39,11 +39,13 @@ El endpoint `GET /api/bus/864` devuelve `source` y `destinos` con línea, destin
 
 ### Filtrar llegadas por línea
 
+En **Bus**, pulsa **Líneas** en la cabecera de **Bus cerca** o el botón de lista encima de la ubicación. Ambos funcionan sin conexión. Elige una para ver sus paradas en orden y cambiar de sentido por destino. Los nombres de las cabeceras se conservan en `dist/app.js` a partir de [Líneas y horarios de Avanza](https://zaragoza.avanzagrupo.com/lineas-y-horarios/). Al actualizar los recorridos revisa los postes de salida y las variantes de la 34. Se excluyen la 24 y la lanzadera ESP de los recorridos, las llegadas y el directorio. Se mantienen los postes compartidos con otros servicios. Las circulares muestran una vuelta completa con flechas. El mapa mantiene el encuadre hasta que pulses el botón de ampliar el recorrido. Al cerrar una parada vuelves a la misma posición de la lista. Las líneas sin trazado muestran los postes conocidos en orden alfabético.
+
 Pulsa el distintivo de una línea en la ficha para ver solo sus llegadas y las paradas del sentido seleccionado. El tramo ya recorrido se muestra translúcido. Toca otra parada del recorrido para cambiar el punto de referencia o vuelve a pulsar la línea para quitar el filtro.
 
 En Ci1 y Ci2 se unen los dos tramos de la misma línea para mostrar la vuelta completa. Las flechas indican el sentido de circulación. Solo se atenúa el recorrido entre la cabecera anterior y la parada elegida.
 
-Los trazados de `transit.js` se generan localmente con las capas de IDEZar `MU3_lineas_bus`, `MU3_paradas_BUS` y [MU3_lineas_tranvia](https://zaragoza.es/web/espacio-de-datos/servicio/catalogo/4007) y las [fichas municipales de líneas](https://zaragoza.es/web/espacio-de-datos/servicio/catalogo/335). Las paradas se proyectan sobre el trazado por sentido. Si falta la asignación del poste, se usa el recorrido más cercano de la línea anunciada a un máximo de 20 m. No se incluyen desvíos en directo. Cuando no hay recorrido asociado, la ficha permite filtrar igualmente y avisa de la falta de trazado. El filtro no solicita datos adicionales.
+Los trazados de `transit.js` se generan localmente con las capas de IDEZar `MU3_lineas_bus`, `MU3_paradas_BUS` y [MU3_lineas_tranvia](https://zaragoza.es/web/espacio-de-datos/servicio/catalogo/4007) y las [fichas municipales de líneas](https://zaragoza.es/web/espacio-de-datos/servicio/catalogo/335). Antes de proyectar las paradas sobre el trazado, se excluyen los postes urbanos que carecen tanto de `gtfsId` en el directorio como de registro en `MU3_paradas_BUS`. Los rurales se conservan. Si desaparece el campo GTFS de todo el directorio urbano, se cancela la actualización. Si falta la asignación del poste, se usa el recorrido más cercano de la línea anunciada a un máximo de 20 m. No se incluyen desvíos en directo. Cuando no hay recorrido asociado, la ficha permite filtrar igualmente y avisa de la falta de trazado. El filtro no solicita datos adicionales.
 
 ## Actualización del directorio, los recorridos y la red ciclista
 
@@ -64,7 +66,7 @@ Al actualizar el directorio se regeneran los recorridos con los nuevos postes y 
 
 Combina `--check` con cualquier modalidad. Para aplicar el GeoJSON local de IDEZar en EPSG:4326, omite `--check`. Una comparación correcta devuelve éxito aunque detecte diferencias. Revisa los recuentos y vuelve a comprobar después de actualizar.
 
-La copia verificada el 23 de diciembre de 2026 contiene 1.271 postes, 50 andenes, 276 estaciones Bizi y 2.156 aparcabicis. La red contiene 978 polilíneas en calzada, 884 en acera, 70 sendas y 123 tramos calmados. Son referencias para detectar anomalías, no límites del script.
+La copia verificada el 27 de diciembre de 2026 contiene 1.243 postes, 50 andenes, 276 estaciones Bizi y 2.156 aparcabicis. La red contiene 978 polilíneas en calzada, 884 en acera, 70 sendas y 123 tramos calmados. Son referencias para detectar anomalías, no límites del script.
 
 Si cambia una fuente, revisa las URL y los campos en `prepare.py` y `prepare_transit.py` o la capa WFS y `TYPES` en `prepare_cycleways.py`. La paginación sigue `totalCount` y avanza según las filas recibidas. El servicio de aparcabicis puede repetir el desplazamiento cero. Se comprueba también el contenido de cada página. Si falla la descarga o validación, se conservan las copias anteriores. Cada archivo se sustituye por separado una vez preparado el conjunto.
 

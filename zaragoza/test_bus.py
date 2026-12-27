@@ -4,6 +4,10 @@ import bus
 
 
 class BusTests(unittest.TestCase):
+    def test_retired_services(self):
+        for line in ("24", "024", "esp"):
+            self.assertEqual(list(bus.arrival(line, "Centro", "2 min")), [])
+
     def test_avanza(self):
         page = bus.Page('<input value="demo" id="avz_bus_ajax_nonce">')
         self.assertEqual(page.nonce, "demo")

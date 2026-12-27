@@ -1,6 +1,7 @@
 """Recorridos por sentido y posición de cada parada sobre su trazado."""
 from collections import Counter, defaultdict
 
+from bus import retired_line
 from prepare_cycleways import URL, segments
 
 LINES = URL.replace("MU2_carriles_bici", "MU3_lineas_bus")
@@ -73,22 +74,26 @@ def validate_circular(line, routes):
         raise ValueError(f"El recorrido de {line} no cierra")
 
 
-def build_transit(points, fetch):
+def build_transit(points, fetch, stop_layer):
     paths = {}
     stops = defaultdict(set)
-    # La capa general omite la 24, varios desvíos y el orden de algunos bucles.
-    individual = ("24", "32", "33", "34", "36", "52", "N3", "N4", "N7")
+    # La capa general omite varios desvíos y el orden de algunos bucles.
+    individual = ("32", "33", "34", "36", "52", "N3", "N4", "N7")
     for row in features(fetch(LINES)):
         p = row["properties"]
         line = p["rt_shrt_nm"].upper()
+        if retired_line(line):
+            continue
         if line == "34" and p["tipo"] == "Prolongación":
             paths[line, "extra" + str(p["direction_"])] = join(list(segments(row)))
         elif p["tipo"] in ("Línea habitual", "Prolongación") and line not in individual:
             if p["tipo"] == "Línea habitual" and (line, p["direction_"]) in paths:
                 continue
             paths[line, p["direction_"]] = bus_path(row)
-    for row in features(fetch(STOPS)):
+    for row in features(stop_layer):
         p = row["properties"]
+        if retired_line(p["short_name"]):
+            continue
         if p["short_name"] == "34":
             stops["34", "extra" + str(p["direction_"])].add(str(p["cod_poste"]))
         if p["short_name"].upper() in individual:

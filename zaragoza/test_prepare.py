@@ -4,7 +4,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest.mock import Mock, patch
 
-from prepare import BIZI, RACKS, WFS_URL, build_cycleways, build_points, municipal, refresh
+from prepare import active_points, STOPS, bus_rows, BIZI, RACKS, WFS_URL, build_cycleways, build_points, municipal, refresh
 
 
 def row(code, lon=-0.9):
@@ -16,6 +16,8 @@ def page(*rows, total=2):
 
 
 def source(url):
+    if url == STOPS:
+        return {"totalFeatures": 1, "features": [{"properties": {"cod_poste": 2}}]}
     if url == BIZI:
         station = {"station_id": "1", "name": "1-Test", "lat": 41.6, "lon": -0.8}
         return {"data": {"stations": [station]}}
@@ -42,9 +44,24 @@ class PrepareTests(unittest.TestCase):
         self.assertEqual([p[1] for p in points if p[0] == 1], ["1", "2"])
         self.assertEqual([p[4] for p in points if p[0] == 3], [-0.9, -0.8])
 
+    def test_bus_requires_service_evidence_only_for_urban_stops(self):
+        rows = [dict(row("tuzsa-1"), gtfsId="123"), row("tuzsa-2"),
+                row("tuzsa-3"), row("rural-3")]
+        self.assertEqual([x["id"] for x in bus_rows(rows, source(STOPS))],
+                         ["tuzsa-1", "tuzsa-2", "rural-3"])
+        with self.assertRaisesRegex(ValueError, "GTFS"):
+            list(bus_rows(rows[1:], source(STOPS)))
+
+    def test_retired_lines_keep_shared_stops(self):
+        def stop(lines):
+            return [0, "1", "Centro", 41.65, -0.88, lines]
+
+        data = [stop("ESP"), stop("24, ESP"), stop("Ci1, 024, esp, 35"), stop("124"), stop("")]
+        self.assertEqual(list(active_points(data)), [stop("Ci1, 35"), stop("124"), stop("")])
+
     def test_invalid_location(self):
         with self.assertRaises(ValueError):
-            build_points(lambda url: source(url) if url == BIZI else page(row(1, 23), total=1))
+            build_points(lambda url: source(url) if url in (BIZI, STOPS) else page(row(1, 23), total=1))
 
     def test_unknown_cycleway(self):
         feature = {"properties": {"tipo_carri": "nuevo"}}
@@ -72,11 +89,11 @@ class PrepareTests(unittest.TestCase):
             self.assertEqual(routes.read_bytes(), b"previous")
             transit.side_effect = None
             refresh("points", fetch=source, dist=dist)
-            transit.assert_called_with(build_points(source), source)
+            transit.assert_called_with(build_points(source), source, source(STOPS))
             self.assertTrue(routes.read_bytes().startswith(b"const transit = "))
             transit.reset_mock()
             refresh("transit", fetch=source, dist=dist)
-            transit.assert_called_once_with(build_points(source), source)
+            transit.assert_called_once_with(build_points(source), source, source(STOPS))
             self.assertTrue(target.read_bytes().startswith(b"const points = "))
 
     def test_only_official_limit_30(self):

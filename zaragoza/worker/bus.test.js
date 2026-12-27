@@ -72,3 +72,10 @@ test("Rechaza identificadores y parámetros externos antes de consultar", async 
     405,
   );
 });
+
+test("Las llegadas excluyen servicios retirados sin afectar a otras líneas", () => {
+  const destinos = ["24", "024", "Esp", "124", "Ci3"].map(
+    (linea) => ({ linea, destino: "Centro", tiempo: "3 min" }),
+  );
+  assert.deepEqual(municipal({ destinos }).map((row) => row.linea), ["124", "Ci3"]);
+});

@@ -77,7 +77,7 @@ test("Ci1 y Ci2 continúan desde cada mitad sin mezclar sus paradas", () => {
 
 const compareArrivals = runInNewContext(
   app.slice(app.indexOf("function lineKey("), app.indexOf("function busStyle(")) +
-    app.slice(app.indexOf("const arrivalLines"), app.indexOf("function arrivals(")) +
+    app.slice(app.indexOf("function arrivalMinutes("), app.indexOf("function arrivals(")) +
     "\ncompareArrivals",
 );
 
@@ -98,4 +98,95 @@ test("Bus ordena por espera y desempata por número de línea", () => {
 test("Tranvía ordena minutos numéricos y deja al final las esperas desconocidas", () => {
   const arrivals = [{ minutos: "10" }, { minutos: "—" }, { minutos: 0 }, { minutos: 3 }];
   assert.deepEqual(arrivals.sort(compareArrivals).map((a) => a.minutos), [0, 3, "10", "—"]);
+});
+
+test("El listado de bus ordena cada sentido y une las mitades de las circulares", () => {
+  const transitStops = new Map(points.map(([t, id]) => [t + "-" + id, { id }]));
+  const { busDirections, orderedBusStops } = runInNewContext(
+    app.slice(app.indexOf("function routeForStop("), app.indexOf("function addDirectionArrows(")) +
+      app.slice(app.indexOf("function busDirections("), app.indexOf("const busLines =")) +
+      "\n({ busDirections, orderedBusStops })",
+    { transitStops },
+  );
+  for (const [line, routes] of Object.entries(transit)) {
+    if (line === "L1") continue;
+    const directions = busDirections(line, routes);
+    const joined = ["CI1", "CI2"].includes(line);
+    assert.equal(directions.length, joined ? 1 : routes.length);
+    for (const route of directions) {
+      const ids = orderedBusStops(route).map((stop) => stop.id);
+      assert.equal(ids.length, Object.keys(route.stops).length);
+      assert.ok(ids.every((id, i) => !i || route.stops[ids[i - 1]] <= route.stops[id]));
+      if (joined) assert.equal(ids.length, routes.reduce((n, r) => n + Object.keys(r.stops).length, 0));
+      if (line.startsWith("CI")) assert.ok(route.circular);
+    }
+  }
+  assert.equal(busDirections("34", transit["34"]).length, 4);
+  assert.equal(busDirections("101", undefined).length, 0);
+});
+
+test("Los sentidos de Avanza se asignan por poste y distinguen las prolongaciones", () => {
+  const transitStops = new Map(points.map(([t, id]) => [t + "-" + id, { id }]));
+  const { busDirections, orderedBusStops, busDirectionName } = runInNewContext(
+    app.slice(app.indexOf("function routeForStop("), app.indexOf("function addDirectionArrows(")) +
+      app.slice(app.indexOf("function busDirections("), app.indexOf("const busLines =")) +
+      "\n({ busDirections, orderedBusStops, busDirectionName })",
+    { transitStops },
+  );
+  for (const [line, routes] of Object.entries(transit)) {
+    if (line === "L1") continue;
+    const names = busDirections(line, routes).map((r) => busDirectionName(line, orderedBusStops(r)));
+    assert.equal(new Set(names).size, names.length, line);
+    assert.ok(names.every((name) => !name.includes("undefined")), line);
+  }
+  assert.equal(busDirectionName("32", [{ id: "857" }]), "Bombarda → Santa Isabel");
+  assert.equal(busDirectionName("34", [{ id: "1097" }, { id: "888" }]), "Estación Delicias → Cementerio");
+  assert.equal(busDirectionName("34", [{ id: "1097" }, { id: "617" }]), "Estación Delicias → Parque de Atracciones");
+});
+
+test("Las circulares muestran Ci sin alterar la clave de sus recorridos", () => {
+  const { lineLabel, lineKey } = runInNewContext(
+    app.slice(app.indexOf("function lineKey("), app.indexOf("function busStyle(")) +
+      "\n({ lineLabel, lineKey })",
+  );
+  for (const [label, expected] of [["CI1", "Ci1"], ["ci2", "Ci2"], ["Ci3", "Ci3"], [" CI4 ", "Ci4"], ["C1", "C1"]]) {
+    assert.equal(lineLabel(label), expected);
+    assert.equal(lineKey(expected), expected.toUpperCase());
+  }
+});
+
+test("Los transbordos omiten la propia línea y las nocturnas desde una diurna", () => {
+  const transfers = runInNewContext(
+    app.slice(app.indexOf("function lineKey("), app.indexOf("function busStyle(")) +
+      app.slice(app.indexOf("function transferLines("), app.indexOf("const transferLayout")) +
+      "\ntransferLines",
+  );
+  assert.deepEqual([...transfers("Ci2, 102, 35, 21, Ci1, N2, 22", "35")],
+    ["21", "22", "102", "CI1", "CI2"]);
+  const info = "35, N2, Ci1, 035, N7, Ci1";
+  assert.deepEqual([...transfers(info, "35")], ["CI1"]);
+  assert.deepEqual([...transfers(info, "CI1")], ["35"]);
+  assert.deepEqual([...transfers(info, "N2")], ["35", "CI1", "N7"]);
+  assert.deepEqual([...transfers("35, N2", "35")], []);
+});
+
+test("Las líneas de la ficha se ordenan y agrupan al incorporar nuevas llegadas", () => {
+  const sortedLines = runInNewContext(
+    app.slice(app.indexOf("function lineKey("), app.indexOf("function busStyle(")) +
+      "\nsortedLines",
+  );
+  assert.deepEqual([...sortedLines(["N7", "Ci2", "102", "35", "N2", "021", "21", "Ci1", ""])],
+    ["21", "35", "102", "CI1", "CI2", "N2", "N7"]);
+});
+
+test("El listado de paradas ordena también los distintivos de Valle de Broto", () => {
+  const meta = runInNewContext(
+    app.slice(app.indexOf("function lineKey("), app.indexOf("const map = L.map(")) +
+      app.slice(app.indexOf("function meta("), app.indexOf("function rows(")) +
+      "\nmeta",
+    { busStyles: new Map(), defaultLineColor: "#475569", esc: String },
+  );
+  const html = meta({ t: 0, info: "29, N7, 60, Ci1, 50" });
+  assert.deepEqual([...html.matchAll(/>([^<]+)<\/b>/g)].map((m) => m[1]),
+    ["29", "50", "60", "Ci1", "N7"]);
 });

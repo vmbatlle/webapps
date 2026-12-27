@@ -6,8 +6,9 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from urllib.request import urlopen
 
+from bus import retired_line
 from prepare_offline import offline_files
-from prepare_transit import build_transit
+from prepare_transit import STOPS, build_transit, features
 from prepare_cycleways import URL as WFS_URL, build_cycleways, STREETS_URL, build_streets, build_basemap
 
 DIST = Path(__file__).resolve().parent / "dist"
@@ -71,8 +72,38 @@ def point(kind, row):
     return [kind, code, name, round(lat, 6), round(lon, 6), info]
 
 
-def build_points(fetch):
-    groups = (municipal(BUS, fetch), municipal(TRAM, fetch),
+def bus_rows(rows, stop_layer):
+    # El directorio conserva postes antiguos junto a los que siguen en servicio.
+    registered = {str(f["properties"]["cod_poste"]) for f in features(stop_layer)}
+    rows = list(rows)
+    urban = [row for row in rows if str(row["id"]).startswith("tuzsa-")]
+    if urban and not any(row.get("gtfsId") for row in urban):
+        raise ValueError("El directorio urbano ha dejado de indicar identificadores GTFS")
+    for row in rows:
+        code = str(row["id"])
+        if (code.startswith("tuzsa-") and not row.get("gtfsId")
+                and code.removeprefix("tuzsa-") not in registered):
+            print("Poste sin GTFS ni registro en IDEZar, omitido:", code)
+            continue
+        yield row
+
+
+def active_points(points):
+    for item in points:
+        if item[0] == 0 and item[5]:
+            lines = [line.strip() for line in item[5].split(",") if line.strip()]
+            active = [line for line in lines if not retired_line(line)]
+            if not active:
+                continue
+            if len(active) != len(lines):
+                item = [*item[:5], ", ".join(active)]
+        yield item
+
+
+def build_points(fetch, stop_layer=None):
+    if stop_layer is None:
+        stop_layer = fetch(STOPS)
+    groups = (bus_rows(municipal(BUS, fetch), stop_layer), municipal(TRAM, fetch),
               fetch(BIZI)["data"]["stations"], municipal(RACKS, fetch))
     points = []
     for kind, rows in enumerate(groups):
@@ -87,13 +118,14 @@ def build_points(fetch):
         if not unique:
             raise ValueError(f"Grupo vacío {kind}")
         points.extend(sorted(unique.values(), key=lambda p: (p[1], p[3], p[4])))
-    return points
+    return list(active_points(points))
 
 
 def refresh(only="all", check=False, geojson=None, fetch=download, dist=DIST):
     outputs = {}
+    stop_layer = fetch(STOPS) if only in ("all", "points", "transit") else None
     if only in ("all", "points"):
-        points = build_points(fetch)
+        points = build_points(fetch, stop_layer)
         print("Bus, tranvía, Bizi y aparcabicis", [sum(p[0] == k for p in points) for k in range(4)])
         outputs["data.js"] = ("points", points)
     if only in ("all", "cycleways"):
@@ -113,7 +145,11 @@ def refresh(only="all", check=False, geojson=None, fetch=download, dist=DIST):
         if only == "transit":
             raw = (dist / "data.js").read_text(encoding="utf-8")
             points = json.loads(raw.removeprefix("const points = ").strip().removesuffix(";"))
-        routes = build_transit(points, fetch)
+            cleaned = list(active_points(points))
+            if cleaned != points:
+                points = cleaned
+                outputs["data.js"] = ("points", points)
+        routes = build_transit(points, fetch, stop_layer)
         print("Líneas de bus y tranvía", len(routes))
         outputs["transit.js"] = ("transit", routes)
 

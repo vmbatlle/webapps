@@ -74,6 +74,13 @@ function lineKey(line) {
     .toUpperCase()
     .replace(/^0+(?=\d)/, "");
 }
+function lineLabel(line) {
+  return String(line ?? "").trim().replace(/^ci(?=\d+$)/i, "Ci");
+}
+const lineOrder = new Intl.Collator("es", { numeric: true, sensitivity: "base" });
+function sortedLines(lines) {
+  return [...new Set(lines.map(lineKey).filter(Boolean))].sort(lineOrder.compare);
+}
 function busStyle(line) {
   return busStyles.get(lineKey(line)) ?? "";
 }
@@ -90,7 +97,7 @@ function badgeStyle(bg) {
   return "--c:" + bg + ";color:" + (luminance > 0.179 ? "#000" : "#fff");
 }
 function busBadge(line) {
-  const label = String(line ?? "").trim();
+  const label = lineLabel(line);
   const style = busStyle(label) || badgeStyle(defaultLineColor);
   return (
     '<b class="line bus-line" style="' + style + '">' + esc(label) + "</b>"
@@ -260,7 +267,7 @@ types.slice(0, 4).forEach((label, t) => {
       filter = null;
       keepNetwork = false;
     }
-    if (hiddenTypes.has(selected?.t)) home();
+    if (hiddenTypes.has(selected?.t) || (mode === "lines" && filter !== 0)) home();
     else panel();
     if (t === 2 && box.checked) refresh();
   };
@@ -439,9 +446,10 @@ function markerLayout(items, zoom, bounds, location) {
 }
 
 function pins() {
+  $("bus-lines").hidden = filter !== 0;
   $("bizi-toggle").hidden = filter !== 2;
   markers.clearLayers();
-  if (mode !== "detail") clearLine();
+  if (mode !== "detail" && mode !== "lines") clearLine();
   const routeVisible = mode === "route" && !q;
   const zoom = map.getZoom();
   const hideMarkers = filter === null || (filter === 4 && zoom < 16);
@@ -576,7 +584,7 @@ function panel() {
   $("query").oninput = (e) => {
     sheetSwipedAway = false;
     q = e.target.value;
-    if (mode === "detail" || (track && mode === "route" && q)) {
+    if (mode === "lines" || mode === "detail" || (track && mode === "route" && q)) {
       mode = "home";
       selected = null;
     }
@@ -591,7 +599,7 @@ function choose(t) {
   if (deselect) lastFilter = t;
   keepNetwork = deselect && !$("cycle-key").hidden;
   filter = deselect ? null : t;
-  if (mode === "detail" || (track && mode === "route" && !deselect)) {
+  if (mode === "lines" || mode === "detail" || (track && mode === "route" && !deselect)) {
     mode = "home";
     selected = null;
   }
@@ -622,7 +630,7 @@ function tramBadge() {
   return '<b class="line" style="--c:' + colors[1] + '">L1</b>';
 }
 function meta(p) {
-  if (!p.t) return p.info.split(",").filter(Boolean).map(busBadge).join("");
+  if (!p.t) return sortedLines(p.info.split(",")).map(busBadge).join("");
   if (p.t === 1) return tramBadge() + esc(p.info);
   if (p.t === 2) return biziAvailability(p).label;
   return p.info ? p.info + " plazas en total" : "Aparcabicis";
@@ -756,7 +764,10 @@ function draw() {
     pins();
     return;
   }
-  if (mode === "route" && !q) planner();
+  if (mode === "lines") {
+    showBusLines();
+    render();
+  } else if (mode === "route" && !q) planner();
   else if (mode !== "detail") {
     heading(
       pin && mode === "home" && !q
@@ -777,7 +788,8 @@ function draw() {
             '</button><button onclick="clearPin();draw()" aria-label="Quitar pin">' +
             icon("x") +
             "</button>"
-        : '<button aria-label="Actualizar" onclick="refresh(true)">' +
+        : (mode === "home" && !q && filter === 0 ? linesButton() : "") +
+            '<button aria-label="Actualizar" onclick="refresh(true)">' +
             icon("refresh-cw") +
             "</button>",
     );
@@ -787,7 +799,11 @@ function draw() {
 }
 let favoriteListState = null;
 function closePoint() {
-  if (favoriteListState) home("fav", favoriteListState);
+  if (returnToBus) {
+    const { line, direction, scroll } = returnToBus;
+    returnToBus = null;
+    browseBus(line, direction, scroll);
+  } else if (favoriteListState) home("fav", favoriteListState);
   else home();
   favoriteListState = null;
 }
@@ -798,6 +814,8 @@ function openPoint(i, { recenter = true } = {}) {
     return;
   }
   if (mode !== "detail") {
+    returnToBus = mode === "lines" && busView.line
+      ? { ...busView, scroll: $("list").scrollTop } : null;
     favoriteListState = mode === "fav"
       ? { query: q, size: main.className, scroll: $("list").scrollTop }
       : null;
@@ -882,6 +900,7 @@ const transitStops = new Map(
 let activeLine = "", lineLayer, predictions = null;
 
 function clearLine() {
+  transferLayout.disconnect();
   lineLayer?.remove();
   lineLayer = null;
   activeLine = "";
@@ -950,49 +969,281 @@ function addDirectionArrows(path, color, opacity) {
   arrows.once("remove", () => map.off("moveend", drawArrows));
 }
 
-function selectLine(line) {
+function selectLine(line, direction) {
   const previous = activeLine;
   clearLine();
   const p = selected;
   if (line !== previous) activeLine = line;
   const routes = typeof transit !== "undefined" ? transit[activeLine] : null;
-  const route = routeForStop(activeLine, routes, p.id);
+  const route = direction && !direction.circular
+    ? direction
+    : routeForStop(activeLine, routes, p.id);
   if (route) {
-    const color = p.t ? colors[1] : busColors.get(line) ?? defaultLineColor;
-    const index = route.stops[p.id];
-    const parts = lineParts(route.path, index);
-    lineLayer = L.featureGroup().addTo(map);
-    parts.forEach((path, i) => {
-      if (path.length < 2) return;
-      const opacity = i ? 1 : 0.32;
-      L.polyline(path, {
-        color, opacity, weight: 5, interactive: false,
-      }).addTo(lineLayer);
-      if (route.circular) addDirectionArrows(path, color, opacity);
-    });
-    for (const [id, at] of Object.entries(route.stops)) {
-      const stop = transitStops.get(p.t + "-" + id);
-      if (!stop || stop === p) continue;
-      const opacity = at < index ? 0.45 : 1;
-      L.circleMarker(stop.pos, {
-        radius: 5, weight: 3, color, opacity,
-        fillColor: "white", fillOpacity: opacity, bubblingMouseEvents: false,
-      })
-        .bindTooltip(esc(stop.name))
-        .on("click", () => {
-          openPoint(stop.i, { recenter: false });
-          selectLine(line);
-        })
-        .addTo(lineLayer);
-    }
-    L.circleMarker(p.pos, {
-      radius: 9, weight: 4, color, fillColor: "white", fillOpacity: 1,
-      interactive: false,
-    }).addTo(lineLayer);
+    drawTransitRoute(line, route, p);
     if (mobile()) main.className = "";
   }
   pins();
   showArrivals(p);
+}
+
+function busDirections(line, routes) {
+  if (!routes?.length) return [];
+  if (line === "CI1" || line === "CI2") {
+    const loop = routeForStop(line, routes, Object.keys(routes[0].stops)[0]);
+    if (loop.circular) return [loop];
+  }
+  return routes.map((route) => ({
+    ...route,
+    circular: route.path[0].every((v, i) => v === route.path.at(-1)[i]),
+  }));
+}
+
+function orderedBusStops(route) {
+  return Object.keys(route.stops)
+    .sort((a, b) => route.stops[a] - route.stops[b])
+    .map((id) => transitStops.get("0-" + id))
+    .filter(Boolean);
+}
+
+// Cabeceras de Avanza. Los postes de salida identifican los sentidos aunque
+// cambie el orden de los recorridos en los datos municipales.
+const busTerminals = {
+  21: [3022, 3529, "Barrio Jesús", "Oliver – Miralbueno"],
+  22: [755, 271, "Las Fuentes", "Bombarda"],
+  23: [1300, 1254, "Parque Venecia", "Siglo XXI"],
+  25: [26, 1228, "La Cartuja", "Puerta del Carmen"],
+  28: [336, 1013, "Coso", "Montañana/Peñaflor"],
+  29: [284, 529, "Camino de las Torres", "San Gregorio"],
+  31: [1171, 3071, "Puerto Venecia", "Aljafería"],
+  32: [3519, 857, "Santa Isabel", "Bombarda"],
+  33: [858, 196, "Pinares de Venecia", "Delicias"],
+  34: [1097, 706, "Estación Delicias", "Cementerio"],
+  35: [986, 543, "Parque Goya", "Seminario"],
+  36: [606, 3535, "Picarral", "Valdefierro"],
+  38: [8000, 3539, "Bajo Aragón", "Valdefierro"],
+  39: [46, 267, "Pinares de Venecia", "Vadorrey"],
+  40: [1275, 1228, "San José", "Plaza Aragón"],
+  41: [1274, 1037, "Puerta del Carmen", "Rosales del Canal"],
+  42: [545, 1224, "La Paz", "Actur – Rey Fernando"],
+  43: [873, 1226, "Juslibol", "Actur – Rey Fernando"],
+  44: [1260, 491, "Estación Miraflores", "Actur Rey Fernando"],
+  50: [911, 529, "Vadorrey", "San Gregorio"],
+  51: [109, 1097, "Pabellón Príncipe Felipe", "Estación Delicias"],
+  52: [299, 673, "Miralbueno", "Puerta del Carmen"],
+  53: [1000, 299, "Plaza Emperador Carlos Quinto", "Miralbueno"],
+  60: [1302, 1303, "Avda. Estudiantes", "Actur Rey Fernando"],
+  C1: [730, 888, "Plaza de las Canteras", "Complejo Funerario"],
+  C4: [1040, 1171, "Plaza de las Canteras", "Puerto Venecia"],
+  N2: [710, 986, "Pza. Aragón", "La Almozara – Actur Rey F. – P. Goya – Arrabal"],
+  N6: [669, 26, "Paseo Pamplona", "Plaza Roma – Vía Hispanidad – La Cartuja"],
+};
+const singleBusDirections = {
+  30: "Las Fuentes → Plaza Aragón",
+  54: "Rosales del Canal → Tranvía",
+  55: "Montecanal → Tranvía",
+  56: "Valdespartera → Tranvía",
+  57: "Casablanca → Tranvía",
+  58: "Fuente de la Junquera → Tranvía",
+  59: "Arcosur → Tranvía",
+  CI1: "Circular 1", CI2: "Circular 2", CI3: "Circular 3", CI4: "Circular 4",
+  N1: "Plaza Aragón → La Jota – Vadorrey – Santa Isabel",
+  N3: "Paseo Pamplona → Delicias – Valdefierro – Miralbueno",
+  N4: "Paseo Pamplona → Romareda – Rosales del Canal – Arcosur",
+  N5: "Pza. Aragón → Las Fuentes – S. José – La Paz – Parque Venecia",
+  N7: "Plaza Aragón → Arrabal – San Gregorio – Peñaflor",
+};
+function busDirectionName(line, stops) {
+  if (singleBusDirections[line]) return singleBusDirections[line];
+  const first = Number(stops[0].id);
+  if (line === "34") {
+    if (first === 650) return "Parque de Atracciones → Estación Delicias";
+    if (Number(stops.at(-1).id) === 617) return "Estación Delicias → Parque de Atracciones";
+  }
+  const [outward, inward, start, end] = busTerminals[line] ?? [];
+  if (first === outward) return start + " → " + end;
+  if (first === inward) return end + " → " + start;
+  return stops[0].name + " → " + stops.at(-1).name;
+}
+
+const busLines = new Map();
+for (const stop of transitStops.values()) {
+  if (stop.t !== 0) continue;
+  for (const line of new Set(stop.info.split(",").map(lineKey).filter(Boolean))) {
+    if (!busLines.has(line)) busLines.set(line, []);
+    busLines.get(line).push(stop);
+  }
+}
+let busView = null, returnToBus = null;
+function linesButton() {
+  return '<button id="all-lines" onclick="browseBus()">' + icon("list") + 'Líneas</button>';
+}
+function browseBus(line = "", direction = 0, scroll = 0) {
+  busView = { line, direction };
+  home("lines");
+  $("list").scrollTop = scroll;
+}
+$("bus-lines").onclick = () => {
+  if (mode === "lines" && !busView.line) home();
+  else browseBus();
+};
+
+function openTransitStop(stop, line, route, options) {
+  openPoint(stop.i, options);
+  selectLine(line, route);
+}
+
+function transferLines(info, line) {
+  const keys = sortedLines(info.split(","));
+  const night = /^N\d+$/.test(line);
+  return keys.filter((key) => key !== line && (night || !/^N\d+$/.test(key)));
+}
+
+// El último hueco se reserva para el signo + solo cuando hay desbordamiento.
+const transferLayout = new ResizeObserver((entries) => {
+  for (const { target, contentRect } of entries) {
+    const badges = target.children;
+    const count = badges.length - 1;
+    const capacity = Math.floor((contentRect.width + 4) / 32);
+    const visible = capacity >= count ? count : Math.max(0, capacity - 1);
+    for (let i = 0; i < count; i++) badges[i].hidden = i >= visible;
+    target.lastElementChild.hidden = visible === count;
+  }
+});
+
+function showBusLines() {
+  clearLine();
+  const { line, direction } = busView;
+  const list = $("list");
+  const routesFor = (key) => typeof transit === "undefined" ? null : transit[key];
+  if (!line) {
+    heading("Líneas de bus");
+    const keys = [...busLines.keys()].sort(lineOrder.compare);
+    list.innerHTML = "";
+    for (const available of [true, false]) {
+      const group = keys.filter((key) => !!routesFor(key)?.length === available);
+      if (!group.length) continue;
+      if (!available) list.insertAdjacentHTML("beforeend", "<h3>Solo paradas · sin trazado</h3>");
+      const grid = document.createElement("div");
+      grid.className = "bus-grid";
+      for (const key of group) {
+        const button = document.createElement("button");
+        button.setAttribute("aria-label", "Línea " + lineLabel(key));
+        button.innerHTML = busBadge(key);
+        button.onclick = () => browseBus(key);
+        grid.append(button);
+      }
+      list.append(grid);
+    }
+    return;
+  }
+  const routes = busDirections(line, routesFor(line));
+  const route = routes[direction];
+  const stops = route ? orderedBusStops(route) :
+    [...busLines.get(line)].sort((a, b) => a.name.localeCompare(b.name, "es"));
+  const color = busColors.get(line) ?? defaultLineColor;
+  heading(busBadge(line) + " " + stops.length + " paradas",
+    '<button id="fit-line" aria-label="Ver línea completa en el mapa" title="Ver línea completa en el mapa">' +
+      icon("maximize") + '</button>' + linesButton());
+  $("fit-line").onclick = () => {
+    if (mobile()) main.className = "mini";
+    map.fitBounds(lineLayer.getBounds(), {
+      paddingTopLeft: mobile() ? [24, Math.min(155, map.getSize().y * 0.45)] : [490, 35],
+      paddingBottomRight: mobile() ? [35, 100] : [70, 35],
+      maxZoom: 17,
+    });
+  };
+  list.innerHTML = "";
+  const directionBar = document.createElement("div");
+  directionBar.className = "bus-direction";
+  if (routes.length > 1) {
+    const select = document.createElement("select");
+    select.setAttribute("aria-label", "Sentido de la línea " + lineLabel(line));
+    routes.forEach((r, i) => {
+      select.add(new Option(busDirectionName(line, orderedBusStops(r)), i));
+    });
+    select.selectedIndex = direction;
+    select.onchange = () => browseBus(line, select.selectedIndex);
+    const label = document.createElement("span");
+    label.textContent = select.options[direction].text;
+    directionBar.append(label, select);
+    directionBar.insertAdjacentHTML("beforeend", icon("chevron-down"));
+  } else {
+    directionBar.textContent = !route ? "Sin trazado · orden alfabético" :
+      busDirectionName(line, stops);
+  }
+  list.append(directionBar);
+  const items = document.createElement("ol");
+  items.className = route ? "bus-stops" : "bus-stops unordered";
+  items.style.setProperty("--line-color", color);
+  for (const stop of stops) {
+    const row = document.createElement("li");
+    const button = document.createElement("button");
+    const parts = stop.name.split(" / ");
+    const last = document.createElement("span");
+    last.className = "stop-end";
+    const name = document.createElement("span");
+    name.textContent = parts.pop();
+    for (const part of parts) {
+      const segment = document.createElement("span");
+      segment.textContent = part + " /";
+      button.append(segment);
+    }
+    last.append(name);
+    button.append(last);
+    const transfers = transferLines(stop.info, line);
+    if (transfers.length) {
+      const badges = document.createElement("span");
+      badges.className = "transfers";
+      badges.setAttribute("aria-hidden", "true");
+      badges.innerHTML = transfers.map(busBadge).join("") + '<b hidden>+</b>';
+      badges.title = "Transbordos: " + transfers.map(lineLabel).join(", ");
+      button.setAttribute("aria-label", stop.name + ". " + badges.title);
+      last.append(badges);
+      transferLayout.observe(badges);
+    }
+    button.onclick = () => openTransitStop(stop, line, route);
+    row.append(button);
+    items.append(row);
+  }
+  list.append(items);
+  if (route) drawTransitRoute(line, route);
+  else {
+    lineLayer = L.featureGroup().addTo(map);
+    for (const stop of stops) addLineStop(stop, color, 1, line);
+  }
+}
+
+function addLineStop(stop, color, opacity, line, route) {
+  L.circleMarker(stop.pos, {
+    radius: 5, weight: 3, color, opacity,
+    fillColor: "white", fillOpacity: opacity, bubblingMouseEvents: false,
+  })
+    .bindTooltip(esc(stop.name))
+    .on("click", () => openTransitStop(stop, line, route, { recenter: false }))
+    .addTo(lineLayer);
+}
+
+function drawTransitRoute(line, route, p = null) {
+  const color = p?.t ? colors[1] : busColors.get(line) ?? defaultLineColor;
+  const index = p ? route.stops[p.id] : 0;
+  lineLayer = L.featureGroup().addTo(map);
+  lineParts(route.path, index).forEach((path, i) => {
+    if (path.length < 2) return;
+    const opacity = i ? 1 : 0.32;
+    L.polyline(path, {
+      color, opacity, weight: 5, interactive: false,
+    }).addTo(lineLayer);
+    if (!p || route.circular) addDirectionArrows(path, color, opacity);
+  });
+  for (const [id, at] of Object.entries(route.stops)) {
+    const stop = transitStops.get((p?.t ?? 0) + "-" + id);
+    if (!stop || stop === p) continue;
+    addLineStop(stop, color, at < index ? 0.45 : 1, line, route);
+  }
+  if (p) L.circleMarker(p.pos, {
+    radius: 9, weight: 4, color, fillColor: "white", fillOpacity: 1,
+    interactive: false,
+  }).addTo(lineLayer);
 }
 
 function showArrivals(p) {
@@ -1002,7 +1253,7 @@ function showArrivals(p) {
     activeLine,
   ];
   const buttons = $("line-filter");
-  const keys = [...new Set(lines.map(lineKey).filter(Boolean))];
+  const keys = sortedLines(lines);
   if (buttons.dataset.lines !== keys.join(",")) {
     buttons.dataset.lines = keys.join(",");
     buttons.replaceChildren();
@@ -1010,7 +1261,7 @@ function showArrivals(p) {
       const button = document.createElement("button");
       button.type = "button";
       button.dataset.line = key;
-      button.setAttribute("aria-label", "Filtrar línea " + key);
+      button.setAttribute("aria-label", "Filtrar línea " + lineLabel(key));
       button.innerHTML = p.t ? tramBadge() : busBadge(key);
       button.onclick = () => selectLine(key);
       buttons.append(button);
@@ -1045,11 +1296,10 @@ function showArrivals(p) {
     : predictions === null
       ? "Consultando llegadas…"
       : "<small>Sin previsiones" +
-        (activeLine ? " para la línea " + esc(activeLine) : "") +
+        (activeLine ? " para la línea " + esc(lineLabel(activeLine)) : "") +
         "</small>");
 }
 
-const arrivalLines = new Intl.Collator("es", { numeric: true, sensitivity: "base" });
 function arrivalMinutes(a) {
   const time = String(a.minutos ?? a.tiempo ?? "").trim();
   if (/^(?:en (?:la )?parada|llegando|inminente|ahora)\b/i.test(time)) return 0;
@@ -1058,7 +1308,7 @@ function arrivalMinutes(a) {
 }
 function compareArrivals(a, b) {
   return arrivalMinutes(a) - arrivalMinutes(b) ||
-    arrivalLines.compare(lineKey(a.linea), lineKey(b.linea));
+    lineOrder.compare(lineKey(a.linea), lineKey(b.linea));
 }
 
 function arrivals(p, destinations) {
