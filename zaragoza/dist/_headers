@@ -1,0 +1,65 @@
+/
+  Cache-Control: private, no-cache
+
+/index.html
+  Cache-Control: private, no-cache
+
+/app.js
+  Cache-Control: private, no-cache
+
+/app.css
+  Cache-Control: private, no-cache
+
+/data.js
+  Cache-Control: private, no-cache
+
+/manifest.webmanifest
+  Cache-Control: private, no-cache
+
+/sw.js
+  Cache-Control: private, no-cache
+
+/400.ttf
+  Cache-Control: private, max-age=31536000, immutable
+
+/600.ttf
+  Cache-Control: private, max-age=31536000, immutable
+
+/700.ttf
+  Cache-Control: private, max-age=31536000, immutable
+
+/800.ttf
+  Cache-Control: private, max-age=31536000, immutable
+
+/900.ttf
+  Cache-Control: private, max-age=31536000, immutable
+
+/leaflet.js
+  Cache-Control: private, max-age=31536000, immutable
+
+/leaflet.css
+  Cache-Control: private, max-age=31536000, immutable
+
+/icons.js
+  Cache-Control: private, max-age=31536000, immutable
+
+/icons/*
+  Cache-Control: private, max-age=86400
+
+/cycleways.js
+  Cache-Control: private, no-cache
+
+/cycling.js
+  Cache-Control: private, no-cache
+
+/streets.js
+  Cache-Control: private, no-cache
+
+/transit.js
+  Cache-Control: private, no-cache
+
+/basemap.js
+  Cache-Control: private, no-cache
+
+/local-map.js
+  Cache-Control: private, no-cache

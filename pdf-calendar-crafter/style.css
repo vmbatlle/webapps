@@ -1,0 +1,44 @@
+*{box-sizing:border-box}
+body{margin:0;color:#183831;background:#fafaf7;font:16px Arial,sans-serif}
+header,main{width:min(1160px,91%);margin:auto}
+header{height:88px;border-bottom:1px solid #dce2dc;display:flex;align-items:center;gap:12px;font-weight:bold;font-size:20px;letter-spacing:-.7px}
+main{display:grid;grid-template-columns:310px 1fr;gap:6%;margin:clamp(32px,7vh,84px) auto;align-items:center}
+h1{font:normal 41px Georgia,serif;letter-spacing:-1.6px;margin:0}
+p,footer,aside{color:#576963;line-height:1.55}
+p{margin:12px 0 30px}
+label,strong{font-size:15px;font-weight:600}
+button,select{cursor:pointer;font:inherit;color:inherit;background:white;border:1px solid #cbd4ce;border-radius:9px}
+select{display:block;width:100%;margin:10px 0 21px;padding:12px;font-size:18px}
+.option,button,nav,aside{display:flex;align-items:center;gap:10px}
+.option{font-weight:400;cursor:pointer}
+input{accent-color:#14624f;width:18px;height:18px;margin:0}
+.data{background:#e8f1eb;border-radius:12px;padding:18px;margin:27px 0 22px}
+.data p{margin:5px 0 12px;font-size:14px}
+small,a{font-size:13px;line-height:1.55;color:#275d50}
+a{text-underline-offset:3px}
+button{justify-content:center}
+button:hover{background:#eff7f3}
+button:disabled{opacity:.55;cursor:wait}
+#download{background:#12634f;color:white;width:100%;font-weight:bold;padding:16px;border:0}
+#download:hover{background:#104c40}
+footer{text-align:center;margin-top:12px;font-size:14px}
+article{background:#ebeee9;border:1px solid #e1e5df;border-radius:18px;padding:22px 4%}
+nav strong{margin-right:auto}
+nav button{width:34px;height:34px;font-size:25px;padding-bottom:4px}
+#month{font-size:14px;text-align:center;width:86px}
+#paper{margin:20px 0;background:white;box-shadow:0 3px 13px #122c231a;aspect-ratio:841.89/595.28;font-family:"Times New Roman",serif}
+#paper svg{display:block;width:100%}
+aside{justify-content:space-between;font-size:13px}
+aside span:first-child:before{content:'';display:inline-block;background:#e32b23;border-radius:100%;width:8px;height:8px;margin-right:8px}
+@media(max-width:850px){
+main{grid-template-columns:1fr;gap:26px;max-width:620px}
+header{height:68px}
+h1{font-size:36px}
+article{padding:14px 3%}
+nav{gap:4px}
+.data{margin:18px 0;padding:14px}
+}
+[hidden]{display:none}
+#retry{margin-top:10px;padding:7px 12px;font-size:14px}
+select{margin-bottom:6px}
+.option{margin-top:20px}

@@ -1,0 +1,266 @@
+<!doctype html>
+<html lang="es" data-build="e4d58a9c2f66dc83">
+  <head>
+    <meta charset="utf-8" />
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1, viewport-fit=cover"
+    />
+    <title>ZaraGo · Movilidad en Zaragoza</title>
+    <link
+      rel="manifest"
+      href="manifest.webmanifest?v=5e66354f212c9c29"
+      crossorigin="use-credentials"
+    />
+    <link
+      rel="apple-touch-icon"
+      sizes="180x180"
+      href="/icons/apple-touch-icon.png"
+    />
+    <link
+      rel="icon"
+      type="image/png"
+      sizes="192x192"
+      href="/icons/icon-192.png"
+    />
+    <meta name="apple-mobile-web-app-title" content="ZaraGo" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="theme-color" content="#ffffff" />
+    <script>
+      (() => {
+        const media = matchMedia("(prefers-color-scheme: dark)");
+        let mode = "system";
+        try {
+          const saved = localStorage.getItem("zarago.theme");
+          if (saved === "dark" || saved === "light") mode = saved;
+        } catch {}
+        function apply() {
+          const dark = mode === "system" ? media.matches : mode === "dark";
+          document.documentElement.dataset.theme = dark ? "dark" : "light";
+          document.documentElement.dataset.preference = mode;
+          document.querySelector('meta[name="theme-color"]').content = dark
+            ? "#151f31"
+            : "#ffffff";
+        }
+        apply();
+        media.addEventListener("change", apply);
+        document.addEventListener("DOMContentLoaded", () => {
+          const picker = document.getElementById("theme");
+          picker.value = mode;
+          picker.addEventListener("change", () => {
+            mode = picker.value;
+            apply();
+            try {
+              localStorage.setItem("zarago.theme", mode);
+            } catch {}
+          });
+        });
+      })();
+    </script>
+    <link rel="stylesheet" href="leaflet.css?v=337bfca5cabd03b3" />
+    <link rel="stylesheet" href="app.css?v=947b28e754d472c1" />
+  </head>
+  <body>
+    <div id="map"></div>
+    <header>
+      <div class="brand">
+        <svg width="37" height="37" viewBox="0 0 40 40">
+          <rect width="40" height="40" rx="13" fill="#2059ef" />
+          <path
+            d="M10 12H29L11 28H30"
+            stroke="white"
+            fill="none"
+            stroke-width="5"
+            stroke-linejoin="round"
+          />
+          <circle cx="30" cy="28" r="4" fill="#7cf2cc" /></svg
+        >Zara<span>Go</span><span class="beta">BETA</span>
+        <small id="connection" role="status"></small>
+      </div>
+      <div class="city"><i data-lucide="map-pin"></i>Zaragoza</div>
+      <button id="settings" aria-label="Configuración">
+        <i data-lucide="settings"></i>
+      </button>
+      <dialog id="preferences" aria-labelledby="prefs-title">
+        <form method="dialog">
+          <h2 id="prefs-title">Configuración</h2>
+          <button aria-label="Cerrar configuración">
+            <i data-lucide="x"></i>
+          </button>
+        </form>
+        <fieldset id="offline-options">
+          <legend>Apariencia y conexión</legend>
+          <label>Tema
+            <select id="theme" aria-label="Tema de la aplicación">
+              <option value="system">Sistema</option>
+              <option value="light">Claro</option>
+              <option value="dark">Oscuro</option>
+            </select>
+          </label>
+          <label>Mapa
+            <select id="base-map" aria-describedby="offline-state">
+              <option value="auto">Automático</option>
+              <option value="local">Mapa local</option>
+              <option value="osm">OpenStreetMap (OSM)</option>
+            </select>
+          </label>
+          <small id="offline-state" role="status"></small>
+          <label><span>Ahorro de datos
+            <small id="save-data-help">Consulta llegadas y bicicletas solo al pedirlo.</small>
+          </span><input id="save-data" type="checkbox" role="switch" aria-label="Ahorro de datos" aria-describedby="save-data-help" /></label>
+        </fieldset>
+        <fieldset id="services">
+          <legend>Mostrar en el mapa y las búsquedas</legend>
+        </fieldset>
+        <fieldset>
+          <legend>Ruta en bici</legend>
+          <label
+            >Ruta preferida
+            <select id="default-profile">
+              <option value="shortest">Más corta</option>
+              <option value="safety">Segura</option>
+            </select>
+          </label>
+          <label
+            >Velocidad media
+            <select id="bike-speed">
+              <option value="brouter" selected>Auto (BRouter)</option>
+              <option value="10">10 km/h</option>
+              <option value="12">12 km/h</option>
+              <option value="15">15 km/h</option>
+              <option value="18">18 km/h</option>
+              <option value="20">20 km/h</option>
+              <option value="25">25 km/h</option>
+            </select>
+          </label>
+        </fieldset>
+        <details>
+          <summary>Aviso legal y privacidad</summary>
+          <p>
+            ZaraGo es una aplicación independiente en beta privada. Los tiempos,
+            la disponibilidad y los itinerarios son orientativos. Respeta la
+            señalización de cada vía.
+          </p>
+          <p>
+            Cloudflare gestiona el acceso y recibe datos técnicos como la IP y
+            el identificador de acceso. El navegador conserva la sesión, tus
+            favoritos, preferencias y si ya activaste la ubicación. Puedes
+            borrarlos en los ajustes del sitio. El dispositivo guarda una copia de
+            la aplicación, el plano municipal y los recorridos para su uso sin
+            conexión. Cualquiera con acceso a este dispositivo puede abrirla
+            sin red. La copia no incluye la sesión ni las consultas en directo.
+          </p>
+          <p>
+            Con tu permiso se consulta la ubicación mientras la aplicación está
+            visible. Puedes revocarlo en el dispositivo. ZaraGo no guarda tus
+            coordenadas. OpenStreetMap recibe las zonas visibles y BRouter
+            recibe los puntos al calcular una ruta.
+          </p>
+          <p>
+            Para las llegadas de bus, ZaraGo envía el número de poste a Avanza
+            y, si hace falta, al Ayuntamiento. El navegador consulta el tranvía
+            y Bizi directamente. Al abrir un enlace externo, el proveedor
+            recibe tu dirección IP.
+          </p>
+          <p>Fuentes y condiciones de uso</p>
+          <p>El plano local se ha elaborado con datos de la jerarquía viaria del Ayuntamiento de Zaragoza (IDEZar).</p>
+          <a href="https://www.zaragoza.es/sede/portal/aviso-legal#condiciones"
+            >Ayuntamiento de Zaragoza</a
+          >
+          <a href="https://www.openstreetmap.org/copyright"
+            >© OpenStreetMap y colaboradores</a
+          >
+          <a href="https://www.cloudflare.com/es-es/privacypolicy/"
+            >Cloudflare</a
+          >
+          <a href="https://www.aepd.es/"
+            >Agencia Española de Protección de Datos</a
+          >
+        </details>
+        <small id="app-version">Versión 0.1.0</small>
+      </dialog>
+      <button id="fav" aria-label="Favoritos">
+        <i data-lucide="heart"></i>Favoritos</button
+      ><button id="route" class="primary">
+        <i data-lucide="route"></i><span>Ruta en bici</span>
+      </button>
+    </header>
+    <main>
+      <div id="top"></div>
+      <div id="sheet-edge" aria-hidden="true"></div>
+      <section>
+        <button id="handle" aria-label="Cambiar tamaño"></button>
+        <div id="title"></div>
+        <div id="list"></div>
+      </section>
+    </main>
+    <div id="cycle-key" hidden aria-label="Red ciclista municipal"></div>
+    <aside>
+      <button id="bus-lines" hidden aria-label="Líneas de bus" title="Líneas de bus">
+        <i data-lucide="list"></i>
+      </button>
+      <button id="bizi-toggle" hidden aria-label="Mostrar anclajes libres" title="Mostrar anclajes libres">
+        <i data-lucide="circle-parking"></i>
+      </button>
+      <button id="gps" aria-label="Mi ubicación">
+        <i data-lucide="locate-fixed"></i>
+      </button>
+      <div>
+        <button onclick="map.zoomIn()" aria-label="Acercar">+</button
+        ><button onclick="map.zoomOut()" aria-label="Alejar">−</button>
+      </div>
+    </aside>
+    <div id="toast" role="status"></div>
+    <script src="leaflet.js?v=db49d009c841f5ca"></script>
+    <script src="icons.js?v=3411692820cb8d47"></script>
+    <script src="data.js?v=949ba7db8065471e"></script>
+    <script src="transit.js?v=4ae90d4240058c54"></script>
+    <script src="cycleways.js?v=87c2ebc795f84de4"></script>
+    <script src="streets.js?v=699339b8b62eda15"></script>
+    <script src="basemap.js?v=357792d4b0b71039"></script>
+    <script src="local-map.js?v=c14ca449e0adce93"></script>
+    <script src="cycling.js?v=4b8ea9d5ebd05fbc"></script>
+    <script src="app.js?v=ca5d468f38b04f20"></script>
+    <script>
+      window.addEventListener("DOMContentLoaded", async () => {
+        const status = document.getElementById("offline-state");
+        const name = "zarago-offline-" + document.documentElement.dataset.build;
+        const check = async () => {
+          try {
+            if (await caches.match("/", { cacheName: name })) {
+              status.textContent = "Disponible sin conexión en este dispositivo.";
+              return true;
+            }
+          } catch {
+            // El navegador puede impedir el acceso a la caché.
+          }
+          return false;
+        };
+        try {
+          const sw = navigator.serviceWorker;
+          sw.addEventListener("controllerchange", check);
+          const offline = document.documentElement.hasAttribute("data-offline");
+          const available = await check();
+          if (offline) return;
+          const registration = await sw.register("/sw.js", { updateViaCache: "none" });
+          const watch = () => {
+            const worker = registration.installing;
+            if (!worker) return;
+            worker.addEventListener("statechange", () => {
+              if (worker.state === "installed")
+                check();
+            });
+          };
+          registration.addEventListener("updatefound", watch);
+          watch();
+          if (!available && registration.active && !registration.installing)
+            await registration.update();
+          await check();
+        } catch {
+          await check();
+        }
+      });
+    </script>
+  </body>
+</html>

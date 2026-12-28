@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="es">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Calendario anual de Zaragoza</title>
+<link rel="stylesheet" href="style.css">
+<header><svg width="32" height="34" viewBox="0 0 32 34" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><rect x="2" y="5" width="28" height="26" rx="5"/><path d="M9 2v6m14-6v6M2 13h28M9 19h1m6 0h1m6 0h1M9 25h1m6 0h1"/><circle cx="23" cy="25" r="2" stroke="none" fill="#db583c"/></svg>Calendario de Zaragoza</header>
+<main>
+<section>
+<h1>Calendario anual</h1>
+<p>Prepara tu calendario para imprimir con los festivos de Zaragoza capital.</p>
+<label for="year">Año</label>
+<select id="year" disabled></select>
+<small>El PDF estará disponible cuando se publiquen los 14 festivos oficiales.</small>
+<label class="option"><input type="checkbox" id="foot">Repetir el mes al pie de página</label>
+<div class="data">
+<strong>Festivos de Zaragoza</strong>
+<p>Nacionales, autonómicos y locales</p>
+<small id="status" role="status">Consultando fechas…</small>
+<div id="sources"></div>
+<button id="retry" hidden>Reintentar</button>
+</div>
+<button id="download" disabled><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12m-5-5 5 5 5-5M4 16v5h16v-5"/></svg>Descargar PDF</button>
+<footer>12 páginas · A4 horizontal</footer>
+</section>
+<article>
+<nav><strong>Vista previa</strong><button id="prev" aria-label="Mes anterior">‹</button><span id="month" aria-live="polite"></span><button id="next" aria-label="Mes siguiente">›</button></nav>
+<div id="paper" role="img"></div>
+<aside><span>Domingos y festivos</span><span id="count"></span></aside>
+</article>
+</main>
+<script type="module" src="app.js"></script>
+</html>
